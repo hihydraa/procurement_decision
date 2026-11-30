@@ -33,7 +33,6 @@ import signals as S
 
 warnings.filterwarnings("ignore")
 MIN_TRAIN, STEP = F.MIN_TRAIN, F.STEP
-MAX_AGE = pd.Timedelta(days=S.MARKET_MAX_AGE_DAYS)
 
 
 # ---------- สมุดราคาแบบ "รู้ ณ เวลาโพสต์" ----------
@@ -59,7 +58,7 @@ class KnownBook:
     @staticmethod
     def latest(snap: pd.DataFrame, t: pd.Timestamp) -> pd.Series:
         """ราคาล่าสุดของแต่ละ (ผู้ขาย, คลัง) ที่มีผล <= t และไม่เก่าเกิน MAX_AGE"""
-        w = snap[(snap.eff <= t) & (snap.eff >= t - MAX_AGE)]
+        w = snap[(snap.eff <= t) & (snap.eff >= t - pd.Timedelta(days=S.MARKET_MAX_AGE_DAYS))]
         if w.empty:
             return pd.Series(dtype=float)
         return w.sort_values(["eff", "msg"]).groupby("key").price.last()

@@ -10,8 +10,16 @@ def prices(rows):
     return pd.DataFrame(rows, columns=["msg_date", "msg_time", "effective", "provider", "warehouse", "fuel", "price"])
 
 
+import signals as S  # noqa: E402
+
+
 class KnownBookTest(unittest.TestCase):
+    # ข้อมูลทดสอบชุดนี้เว้นช่วงหลายวัน (ทดสอบกลไกราคาที่รู้ ณ เวลาหนึ่ง ไม่ใช่อายุราคา) : ใช้อายุ 3 วันตามที่เขียนไว้เดิม
+    def tearDown(self):
+        S.MARKET_MAX_AGE_DAYS = self._age
+
     def setUp(self):
+        self._age, S.MARKET_MAX_AGE_DAYS = S.MARKET_MAX_AGE_DAYS, 3
         self.p = prices([
             ("2026-01-01", "08:00", "2026-01-01 05:00", "A", "x", "B7", 30.00),
             ("2026-01-01", "08:00", "2026-01-01 05:00", "B", "y", "B7", 30.20),

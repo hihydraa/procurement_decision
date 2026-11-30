@@ -34,6 +34,13 @@ def _feed():
 
 
 class KnownPricesTest(unittest.TestCase):
+    # ข้อมูลทดสอบชุดนี้เว้นช่วงหลายวัน (ทดสอบกลไกราคาที่รู้ ณ เวลาหนึ่ง ไม่ใช่อายุราคา) : ใช้อายุ 3 วันตามที่เขียนไว้เดิม
+    def setUp(self):
+        self._age, S.MARKET_MAX_AGE_DAYS = S.MARKET_MAX_AGE_DAYS, 3
+
+    def tearDown(self):
+        S.MARKET_MAX_AGE_DAYS = self._age
+
     def test_pending_price_seen_only_after_it_is_posted(self):
         kp = S.KnownPrices(_feed(), "G95")
         before = S.price_features(kp, pd.Timestamp("2026-11-10 15:30"), 24)
