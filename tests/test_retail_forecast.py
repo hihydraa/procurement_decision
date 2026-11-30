@@ -185,7 +185,35 @@ class SignalShadowTest(unittest.TestCase):
         self.assertEqual(fc.RETAIL_OUT_LAST, "R")                                             # ช่วงผลจริงคงตำแหน่งเดิม
         i = fc.RETAIL_COLUMNS.index("sig_p_down")
         self.assertEqual(fc.RETAIL_COLUMNS[i:i + 5], list(fc.SIG_KEYS))
-        self.assertEqual(fc.RETAIL_COLUMNS[i + 5:], ["model", "old_p_down", "old_p_flat", "old_p_up", "old_call", "sig_reason"])     # ต่อท้ายเท่านั้น ไม่ขยับคอลัมน์เดิม
+        self.assertEqual(fc.RETAIL_COLUMNS[i + 5:], ["model", "old_p_down", "old_p_flat", "old_p_up", "old_call", "sig_reason",
+                                                     "prev_p_down", "prev_p_flat", "prev_p_up", "prev_call", "sig_version"])     # ต่อท้ายเท่านั้น ไม่ขยับคอลัมน์เดิม
+
+    def test_shadow_logs_previous_model_in_parallel(self):
+        import pandas as pd
+        import forecast_card as fc
+        row = lambda: {"card_id": "c", "fuel": "G95", "target_day": "2026-11-12", "call": "นิ่ง"}
+        m, t = self._model(), self._tables()
+        r = fc.signal_shadow([row()], "21:30", pd.Timestamp("2026-11-11 21:35"), t, m, prev=m)[0]
+        self.assertEqual((r["prev_call"], r["prev_p_down"]), (r["sig_call"], r["sig_p_down"]))   # รุ่นก่อนตัวเดียวกัน → ผลเท่ากัน
+        self.assertEqual(r["sig_version"], str(m["G95"]["to"]))
+        r = fc.signal_shadow([row()], "21:30", pd.Timestamp("2026-11-11 21:35"), t, m, prev=None)[0]
+        self.assertEqual(r["prev_call"], "")                                                  # ไม่มีรุ่นก่อน → เว้นว่าง
+
+    def test_fit_locked_zeroes_wrong_sign_weight(self):
+        import numpy as np
+        rng = np.random.default_rng(0)
+        X = rng.normal(size=(400, 4))
+        y = (X[:, 3] + 0.3 * rng.normal(size=400) > 0.8).astype(float)                       # fund_next บวก → "ลง" มากขึ้น (ผิดทิศ)
+        import retail_forecast as RF
+        free = RF.fit_locked(X, y, {})
+        self.assertGreater(free["w"][3], 0)
+        m = RF.fit_locked(X, y, RF.DOWN_LOCK)
+        self.assertEqual((m["w"][3], m["locked"]), (0.0, ["fund_next"]))
+        self.assertEqual(len(m["mu"]), 4)
+        RF_M = __import__("model")
+        self.assertEqual(RF_M.predict_proba(m, X).shape, (400,))
+        y2 = (-X[:, 3] + 0.3 * rng.normal(size=400) > 0.8).astype(float)                     # ทิศถูก → ไม่ล็อก
+        self.assertNotIn("locked", RF.fit_locked(X, y2, RF.DOWN_LOCK))
 
     def test_promote_signal_makes_signal_model_primary(self):
         import pandas as pd

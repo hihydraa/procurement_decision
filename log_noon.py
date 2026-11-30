@@ -120,7 +120,7 @@ def summary(rows: list) -> list:
 
 
 def main() -> int:
-    from common import SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, sheets_append, sheets_get, sheets_update, to_ts
+    from common import SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, SheetBatch, sheets_append, sheets_get, sheets_update, to_ts
     now = pd.Timestamp(datetime.now(ZoneInfo(TZ_NAME)).replace(tzinfo=None))
     snapshot = json.load(open(SNAPSHOT_FILE, encoding="utf-8")) if os.path.exists(SNAPSHOT_FILE) else []
     tok = get_token()
@@ -146,6 +146,7 @@ def main() -> int:
     book = S.PriceBook(prices)
     a, b = chr(ord("A") + OUTCOME_FROM), chr(ord("A") + OUTCOME_FROM + 3)
     filled = 0
+    wb = SheetBatch(tok, SHEET_ID)
     for i, r in enumerate(rows):
         if str(r.get("outcome_delta", "")) != "" or not r.get("ref") or not r.get("target"):
             continue
@@ -156,8 +157,9 @@ def main() -> int:
         if res:
             r["price_ref"], r["price_target"], r["outcome_delta"] = res
             r["outcome_filled_at"] = now.strftime("%Y-%m-%d %H:%M")
-            sheets_update(tok, SHEET_ID, f"{tab}!{a}{i + 2}:{b}{i + 2}", [[r["price_ref"], r["price_target"], r["outcome_delta"], r["outcome_filled_at"]]])
+            wb.update(f"{tab}!{a}{i + 2}:{b}{i + 2}", [[r["price_ref"], r["price_target"], r["outcome_delta"], r["outcome_filled_at"]]])
             filled += 1
+    wb.flush()
     print(f"[NOON] outcomes filled: {filled}")
     print("\n".join(summary(rows)))
     return 0

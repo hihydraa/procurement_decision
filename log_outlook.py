@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 import signals as S
-from common import SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, sheets_get, sheets_append, sheets_update, to_ts
+from common import SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, SheetBatch, sheets_get, sheets_append, sheets_update, to_ts
 
 # asof = เวลาที่ระบบออกคำพยากรณ์ (created_at) ; ref = จุดอ้างอิงที่ตั้งใจ (as_of: ฟีเจอร์ใช้เฉพาะข้อมูลที่โพสต์ก่อน/เท่ากับเวลานี้)
 # lag_h = asof - ref (ชม.) ; backfilled = 1 ถ้าสร้างย้อนหลัง (ไม่นับในเกณฑ์) — สองคอลัมน์ท้ายเพิ่มทีหลัง แถวเก่าเป็นค่าว่าง
@@ -99,6 +99,7 @@ def main():
     prices["effective"] = prices["effective"].map(to_ts)
     book = S.PriceBook(prices)
     filled = 0
+    wb = SheetBatch(tok, SHEET_ID)
     for i, r in enumerate(rows):
         if str(r.get("outcome_delta", "")) != "" or not r.get("ref"):
             continue
@@ -109,9 +110,10 @@ def main():
         if res:
             r["price_ref"], r["price_target"], r["outcome_delta"] = res
             r["outcome_filled_at"] = now.strftime("%Y-%m-%d %H:%M")
-            sheets_update(tok, SHEET_ID, f"{tab}!L{i + 2}:O{i + 2}",
+            wb.update(f"{tab}!L{i + 2}:O{i + 2}",
                           [[r["price_ref"], r["price_target"], r["outcome_delta"], r["outcome_filled_at"]]])
             filled += 1
+    wb.flush()
     print(f"[OUTLOOK] outcomes filled: {filled}")
 
 

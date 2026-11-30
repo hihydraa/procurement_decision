@@ -195,3 +195,29 @@ def sheets_replace_tab(tok, spreadsheet_id, title, rows):
     sheets_clear(tok, spreadsheet_id, f"{title}!A1:Z100000")
     if rows:
         sheets_update(tok, spreadsheet_id, f"{title}!A1", rows)
+
+
+class SheetBatch:
+    """รวมการเขียนทับหลายช่วงเป็นคำขอเดียว (values:batchUpdate) — กันโควตาเขียนของ Google Sheets (~60 ครั้ง/นาที) เมื่อเติมผลจริงหลายแถว
+    ที่มา 30/11/2026 : ล้างผลจริงเพื่อคำนวณใหม่ ~800 แถว แล้วการเขียนทีละแถวโดน 429 ทุกตาราง"""
+    CHUNK = 500
+
+    def __init__(self, tok, spreadsheet_id):
+        self.tok, self.sid, self.data = tok, spreadsheet_id, []
+
+    def update(self, rng, rows):
+        self.data.append({"range": rng, "values": rows})
+
+    def flush(self):
+        import time
+        data, self.data = self.data, []
+        for k in range(0, len(data), self.CHUNK):
+            for attempt in range(4):
+                r = _http.post(f"https://sheets.googleapis.com/v4/spreadsheets/{self.sid}/values:batchUpdate",
+                               headers={"Authorization": f"Bearer {self.tok}", "Content-Type": "application/json"},
+                               json={"valueInputOption": "USER_ENTERED", "data": data[k:k + self.CHUNK]})
+                if r.status_code != 429 or attempt == 3:
+                    break
+                time.sleep(20 * (attempt + 1))
+            r.raise_for_status()
+        return len(data)
