@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from common import OILBOT_SHEET_ID, SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, set_number_format, sheets_append, sheets_get, sheets_update, to_ts
+from common import OILBOT_SHEET_ID, SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, set_number_format, SheetBatch, sheets_append, sheets_get, sheets_update, to_ts
 from diag_rule_backtest import MEDIAN_MM, add_deltas, eppo_daily, mops_daily, wti_daily
 from diag_wf_components import FEATS, build_dataset, eppo_components, ridge_fit, walk_forward
 from ingest import cell_time
@@ -349,11 +349,16 @@ RETAIL_COLUMNS = ["card_id", "asof", "round", "fuel", "target_day", "retail_base
                   "n_hist", "dow_scale", "outcome_dretail", "outcome_cls", "right", "filled_at",
                   "sig_p_down", "sig_p_flat", "sig_p_up", "sig_call", "sig_note",       # sig_* = ผลของโมเดลสัญญาณ Jobber
                   "model", "old_p_down", "old_p_flat", "old_p_up", "old_call",
-                  "sig_reason"]                                                         # เหตุผลสั้นจากสัญญาณคืนนั้น (แสดงในข้อความไลน์)          # model = SIG/OLD (คำทายหลักมาจากวิธีใด) ; old_* = วิธีเดิม เก็บไว้เทียบเมื่อ model = SIG
+                  "sig_reason",
+                  "prev_p_down", "prev_p_flat", "prev_p_up", "prev_call", "sig_version"]  # prev_* = โมเดลสัญญาณรุ่นก่อน (คู่ขนาน) ; sig_version = ข้อมูลฝึกถึงวันใด
+# sig_reason = เหตุผลสั้นจากสัญญาณคืนนั้น (แสดงในข้อความไลน์) ; model = SIG/OLD (คำทายหลักมาจากวิธีใด) ; old_* = วิธีเดิม เก็บไว้เทียบเมื่อ model = SIG
 R_OUT_FROM, R_OUT_TO = RETAIL_COLUMNS.index("outcome_dretail"), RETAIL_COLUMNS.index("filled_at")
 RETAIL_OUT_LAST = col_letter(R_OUT_TO)          # คอลัมน์สุดท้ายของช่วงผลจริง (R) — คงตำแหน่งเดิม คอลัมน์ sig_* ต่อท้าย
 RETAIL_LAST = col_letter(len(RETAIL_COLUMNS) - 1)
 SIG_KEYS = ("sig_p_down", "sig_p_flat", "sig_p_up", "sig_call", "sig_note")
+PREV_KEYS = ("prev_p_down", "prev_p_flat", "prev_p_up", "prev_call", "sig_version")
+# เจ้าของระบบ 30/11/2026 : ใช้โมเดลปลีกที่ฝึกใหม่ (ทางเลือก B) "และเก็บผลเพื่อวิเคราะห์" → คำนวณรุ่นก่อนคู่ขนาน (ไม่แสดงในไลน์) เทียบได้ใน RetailFcLog
+SIGNAL_MODEL_PREV_FILE = "retail_signal_model_prev.json"
 # เจ้าของระบบอนุมัติ 16/11/2026 : ใช้โมเดลสัญญาณ Jobber เป็นคำทายหลักของราคาปลีก (ทั้งสองชนิด) แทนวิธีเดิม ยังติดป้ายทดลอง
 # หลักฐาน (exp_retail_search.py รอบ 2) : Brier และ AUC ดีกว่าวิธีเดิมทั้งสองชนิด ; เกณฑ์ข้อ 3 (ฟันธง >= 5 ครั้ง) ไม่ผ่าน จึงเป็นการตัดสินใจข้ามเกณฑ์โดยเจ้าของระบบ
 RETAIL_SIGNAL_PRIMARY = True
@@ -404,7 +409,17 @@ def load_json_model(name: str) -> dict:
         return {}
 
 
-def signal_shadow(rows: list, rnd: str, now: pd.Timestamp, tables=None, model=None, eppo_d: pd.DataFrame = None) -> list:
+def load_json_file(name: str):
+    import json
+    import os
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def signal_shadow(rows: list, rnd: str, now: pd.Timestamp, tables=None, model=None, eppo_d: pd.DataFrame = None, prev=False) -> list:
     """เติมคอลัมน์ sig_* ให้แถวพยากรณ์ปลีก (เฉพาะรอบ 21:30 ซึ่งสัญญาณของคืนนี้ออกครบแล้ว) ; ผิดพลาดใด ๆ = เว้นว่างพร้อมเหตุผล"""
     if not rows:
         return rows
@@ -421,8 +436,10 @@ def signal_shadow(rows: list, rnd: str, now: pd.Timestamp, tables=None, model=No
             tables = tables if tables is not None else load_signal_tables()
         except Exception as e:                                         # noqa: BLE001
             note = f"โหลดโมเดล/ฟีดไม่สำเร็จ: {e}"[:120]
+    if prev is False:
+        prev = load_json_file(SIGNAL_MODEL_PREV_FILE)
     for r in rows:
-        r.update({k: "" for k in SIG_KEYS})
+        r.update({k: "" for k in SIG_KEYS + PREV_KEYS})
         r["sig_reason"] = ""
         if note:
             r["sig_note"] = note
@@ -438,7 +455,14 @@ def signal_shadow(rows: list, rnd: str, now: pd.Timestamp, tables=None, model=No
         if f:
             r.update({"sig_p_down": round(f["p_down"], 3), "sig_p_flat": round(f["p_flat"], 3), "sig_p_up": round(f["p_up"], 3), "sig_call": f["call"],
                       "sig_reason": f.get("reason", ""),
-                      "sig_note": f"โมเดลสัญญาณ n={model[r['fuel']]['n']} ถึง {model[r['fuel']]['to']}" + (" +กองทุน" if f.get("down_model") == "fund" else "")})
+                      "sig_note": f"โมเดลสัญญาณ n={model[r['fuel']]['n']} ถึง {model[r['fuel']]['to']}" + (" +กองทุน" if f.get("down_model") == "fund" else ""),
+                      "sig_version": str(model[r["fuel"]].get("to", ""))})
+            try:
+                g = RF.signal_forecast(prev, tables, r["fuel"], tgt, eppo_d, fund_asof=now) if prev else None
+            except Exception:                                          # noqa: BLE001
+                g = None
+            if g:
+                r.update({"prev_p_down": round(g["p_down"], 3), "prev_p_flat": round(g["p_flat"], 3), "prev_p_up": round(g["p_up"], 3), "prev_call": g["call"]})
         elif not r["sig_note"]:
             r["sig_note"] = "ไม่มีโมเดลของชนิดนี้ หรือฟีดสัญญาณไม่สด"
     return rows
@@ -506,6 +530,7 @@ def write_retail_log(tok, rows: list, eppo_d: pd.DataFrame):
         have_rows += add
     print(f"[RETAIL-FC] new rows: +{len(add)}")
     filled = 0
+    wb = SheetBatch(tok, SHEET_ID)
     for i, r in enumerate(have_rows):
         if str(r.get("filled_at", "")) == "" and str(r.get("target_day", "")):
             tgt = to_ts(r["target_day"])
@@ -515,9 +540,10 @@ def write_retail_log(tok, rows: list, eppo_d: pd.DataFrame):
                 call = r.get("call", "")
                 right = "" if call in ("", "ไม่ชัด") else int(call == cls)
                 upd = {"outcome_dretail": d, "outcome_cls": cls, "right": right, "filled_at": datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d %H:%M")}
-                sheets_update(tok, SHEET_ID, f"{tab}!{col_letter(R_OUT_FROM)}{i + 2}:{RETAIL_OUT_LAST}{i + 2}", [[upd[c] for c in RETAIL_COLUMNS[R_OUT_FROM:R_OUT_TO + 1]]])
+                wb.update(f"{tab}!{col_letter(R_OUT_FROM)}{i + 2}:{RETAIL_OUT_LAST}{i + 2}", [[upd[c] for c in RETAIL_COLUMNS[R_OUT_FROM:R_OUT_TO + 1]]])
                 have_rows[i].update(upd)
                 filled += 1
+    wb.flush()
     print(f"[RETAIL-FC] outcomes filled: {filled}")
     done = [r for r in have_rows if str(r.get("filled_at", "")) != "" and str(r.get("right", "")) != ""]
     if done:
@@ -616,13 +642,15 @@ def main(argv=None):
             print(f"[CARD] ตั้งรูปแบบคอลัมน์ไม่สำเร็จ: {e}")
     print(f"[CARD] new cards: +{len(add)}")
     filled = 0
+    wb = SheetBatch(tok, SHEET_ID)
     for i, r in enumerate(rows):
         if str(r.get("filled_at", "")) == "" and str(r.get("target_day", "")):
             res = fill_outcome({**r, "target_day": str(to_ts(r["target_day"]).date())}, eppo)
             if res:
                 rows[i].update(res)
-                sheets_update(tok, SHEET_ID, f"{tab}!{col_letter(OUT_FROM)}{i + 2}:{col_letter(OUT_TO)}{i + 2}", [[res.get(c, "") for c in COLUMNS[OUT_FROM:OUT_TO + 1]]])
+                wb.update(f"{tab}!{col_letter(OUT_FROM)}{i + 2}:{col_letter(OUT_TO)}{i + 2}", [[res.get(c, "") for c in COLUMNS[OUT_FROM:OUT_TO + 1]]])
                 filled += 1
+    wb.flush()
     print(f"[CARD] outcomes filled: {filled}")
     for line in summary_lines(rows):
         print(line)

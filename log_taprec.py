@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from common import OILBOT_SHEET_ID, SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, sheets_append, sheets_get, sheets_update, to_ts
+from common import OILBOT_SHEET_ID, SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, SheetBatch, sheets_append, sheets_get, sheets_update, to_ts
 from pricelog_frame import build_frame
 from tap_policy import DEPOTS, FIXED_TAPS, FLAT, POLICY_MAPS, TAPS, depot_series, diff_ci, load_outlook, pred_of, window_regrets
 
@@ -150,6 +150,7 @@ def main():
     def due(r):
         day = _ts(r["day"])
         return str(r.get("filled_at", "")) == "" and day is not None and now >= day + pd.Timedelta(hours=FILL_AFTER_H)
+    wb = SheetBatch(tok, SHEET_ID)
     pending = [(i, r) for i, r in enumerate(rows) if due(r)]
     filled = 0
     if pending:
@@ -159,8 +160,9 @@ def main():
             res = fill_outcome(r, prices, now)
             if res:
                 rows[i].update(res)
-                sheets_update(tok, SHEET_ID, f"{tab}!{chr(65 + OUTCOME_FROM)}{i + 2}:{chr(65 + OUTCOME_TO)}{i + 2}", [[res.get(c, rows[i].get(c, "")) for c in COLUMNS[OUTCOME_FROM:OUTCOME_TO + 1]]])
+                wb.update(f"{tab}!{chr(65 + OUTCOME_FROM)}{i + 2}:{chr(65 + OUTCOME_TO)}{i + 2}", [[res.get(c, rows[i].get(c, "")) for c in COLUMNS[OUTCOME_FROM:OUTCOME_TO + 1]]])
                 filled += 1
+    wb.flush()
     print(f"[TAPREC] outcomes filled: {filled} (รอผลอีก {len(pending) - filled})")
     for line in shadow_summary(rows):
         print(line)

@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 import pandas as pd
 
 import signals as S
-from common import SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, sheets_get, sheets_append, sheets_update, to_ts
+from common import SHEET_ID, TABS, TZ_NAME, ensure_tab, get_token, SheetBatch, sheets_get, sheets_append, sheets_update, to_ts
 from zoneinfo import ZoneInfo
 
 COLUMNS = ["asof", "date", "fuel", "phase", "action_code", "action", "p_rise", "p_fall", "trend", "up_n", "dn_n",
@@ -117,11 +117,12 @@ def main():
         prices["effective"] = prices["effective"].map(to_ts)           # serial → วันเวลาจริง (ดู common.to_ts)
         book = S.PriceBook(prices)
         filled = reset = 0
+        wb = SheetBatch(tok, SHEET_ID)
         for i, r in enumerate(rows):
             if premature(r):
                 for c in ("price_asof", "price_next", "outcome_delta", "outcome_filled_at"):
                     r[c] = ""
-                sheets_update(tok, SHEET_ID, f"{tab}!N{i + 2}:Q{i + 2}", [["", "", "", ""]])
+                wb.update(f"{tab}!N{i + 2}:Q{i + 2}", [["", "", "", ""]])
                 reset += 1
             if str(r.get("outcome_delta", "")) != "" or not r.get("date"):
                 continue
@@ -132,8 +133,9 @@ def main():
             if res:
                 r["price_asof"], r["price_next"], r["outcome_delta"] = res
                 r["outcome_filled_at"] = now.strftime("%Y-%m-%d %H:%M")
-                sheets_update(tok, SHEET_ID, f"{tab}!N{i + 2}:Q{i + 2}", [[r["price_asof"], r["price_next"], r["outcome_delta"], r["outcome_filled_at"]]])
+                wb.update(f"{tab}!N{i + 2}:Q{i + 2}", [[r["price_asof"], r["price_next"], r["outcome_delta"], r["outcome_filled_at"]]])
                 filled += 1
+        wb.flush()
         print(f"[LOG] outcomes filled: {filled}, reset (filled too early): {reset}")
     else:
         print("[LOG] no price feed yet — outcomes not filled")

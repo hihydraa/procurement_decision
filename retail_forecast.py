@@ -136,25 +136,22 @@ SIGNAL_MODEL_FILE = "retail_signal_model.json"
 
 # ---------- เตือน "โอกาสปรับสูงกว่าปกติ" เมื่อคำทายหลักยังเป็น นิ่ง/ไม่ชัด (เฉพาะแสดงผล ไม่เปลี่ยนคำทาย) ----------
 # ที่มา : 18/11/2026 ปลีกลดจริง แต่คำทาย = นิ่ง ทั้งที่โอกาสลงขึ้นจาก 2.5% เป็น 17% (ดีเซล) ; ระบบแสดงแค่ "นิ่ง"
-# เกณฑ์ : โอกาส ≥ ELEVATED_MIN_P และ ≥ ELEVATED_RATIO × ความถี่ในอดีต (n_down/n , n_up/n ของ retail_signal_model.json)
+# เกณฑ์ : โอกาส ≥ ELEVATED_MIN_P และ ≥ ELEVATED_RATIO × ความถี่ในอดีต (ELEVATED_BASE)
 # เปิดเฉพาะฝั่งที่ walk-forward (502 วัน 04/2024–10/2026 ; โมเดลสัญญาณที่ใช้จริง) แสดงว่าวันที่เตือนปรับจริงบ่อยกว่าวันที่ไม่เตือนชัดเจน
 #   (ชนิด, ฝั่ง) : (จำนวนวันที่เตือน, อัตราที่ปรับจริงในวันที่เตือน, อัตราในวันที่ไม่เตือนแต่ทาย นิ่ง)
 #   G95 ฝั่งขึ้น : เตือน 43 วัน ปรับจริง 9% เทียบ 8% → ไม่เปิด ; เกณฑ์เลือกหลังดูผลชุดนี้ จึงยังต้องติดตามผลจริง
 ELEVATED_MIN_P, ELEVATED_RATIO = 0.15, 2.0
 ELEVATED_EVIDENCE = {("B7", "ลง"): (15, 0.20, 0.031), ("B7", "ขึ้น"): (10, 0.60, 0.031), ("G95", "ลง"): (56, 0.21, 0.084)}
-_BASE_CACHE = {}
+
+
+# ความถี่ในอดีตที่ใช้ตั้งเกณฑ์เตือน — ตรึงตามข้อมูลที่ใช้ทดสอบเกณฑ์ (โมเดลรุ่นฝึกถึง 20/10/2026 : n=552 ; ดีเซล ลง 18 ขึ้น 24 ; G95 ลง 56 ขึ้น 55)
+# เดิมอ่านจาก retail_signal_model.json ; ตรึงไว้ 30/11/2026 เมื่อฝึกใหม่ (ทางเลือก B) เพื่อไม่ให้เกณฑ์เตือนเลื่อนเองโดยไม่ได้ทดสอบ
+ELEVATED_BASE = {"B7": {"ลง": 18 / 552, "ขึ้น": 24 / 552}, "G95": {"ลง": 56 / 552, "ขึ้น": 55 / 552}}
 
 
 def base_rates(fuel: str) -> dict:
-    """ความถี่ในอดีตที่ปลีกลง/ขึ้น ≥ 10 สต. (จากข้อมูลฝึกโมเดลสัญญาณ)"""
-    if fuel not in _BASE_CACHE:
-        try:
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), SIGNAL_MODEL_FILE), encoding="utf-8") as fh:
-                m = json.load(fh)[fuel]
-            _BASE_CACHE[fuel] = {"ลง": m["n_down"] / m["n"], "ขึ้น": m["n_up"] / m["n"]}
-        except (OSError, KeyError, ValueError, ZeroDivisionError):
-            _BASE_CACHE[fuel] = {}
-    return _BASE_CACHE[fuel]
+    """ความถี่ในอดีตที่ปลีกลง/ขึ้น ≥ 10 สต. (ข้อมูลที่ใช้ทดสอบเกณฑ์เตือน)"""
+    return ELEVATED_BASE.get(fuel, {})
 
 
 def elevated(fuel: str, call: str, p_down, p_up, model: str = "SIG"):
@@ -208,7 +205,29 @@ def long_history(eppo: pd.DataFrame, path: str = None) -> pd.DataFrame:
     return pd.concat([old[cols], eppo], ignore_index=True).sort_values(["fuel", "day"]).reset_index(drop=True)
 
 
-def fit_signal_model(tables, eppo: pd.DataFrame, fuel: str, last_signal_day: pd.Timestamp, col: str = "retail", start=None) -> dict | None:
+# เจ้าของระบบ 30/11/2026 (ทางเลือก B) : น้ำหนัก fund_next ในโมเดลฝั่ง "ลง" ต้องไม่เป็นบวก (กองทุนเก็บเพิ่มพรุ่งนี้ต้องไม่ทำให้โอกาสปลีกลดสูงขึ้น)
+# ที่มา : ฝึกใหม่ถึง 24/11 แล้วน้ำหนักดีเซลกลับทิศ −0.06 → +0.39 (exp_retail_down_eppo.py) ; ผลทดสอบดู exp_retail_retrain_b.py
+DOWN_LOCK = {"fund_next": -1}
+
+
+def fit_locked(X: np.ndarray, y: np.ndarray, lock: dict, names=SIGNAL_FEATURES) -> dict:
+    """ฝึกโลจิสติกส์ ; ถ้าน้ำหนักตัวแปรใน lock ผิดทิศ (sign × w < 0) ฝึกใหม่โดยไม่ใช้ตัวแปรนั้น (น้ำหนัก = 0 ; mu/sd ของจริงเพื่อให้ใช้ X เดิมได้)"""
+    import model as M
+    m = M.fit_logistic(X, y)
+    bad = [names.index(k) for k, sg in lock.items() if k in names and sg * m["w"][names.index(k)] < 0]
+    if not bad:
+        return m
+    keep = [i for i in range(X.shape[1]) if i not in bad]
+    r = M.fit_logistic(X[:, keep], y)
+    w = np.zeros(X.shape[1])
+    w[keep] = r["w"]
+    mu, sd = X.mean(axis=0), X.std(axis=0)
+    sd[sd < 1e-9] = 1.0
+    mu[keep], sd[keep] = r["mu"], r["sd"]
+    return {"w": w.tolist(), "b": r["b"], "mu": mu.tolist(), "sd": sd.tolist(), "locked": [names[i] for i in bad]}
+
+
+def fit_signal_model(tables, eppo: pd.DataFrame, fuel: str, last_signal_day: pd.Timestamp, col: str = "retail", start=None, lock: bool = True) -> dict | None:
     """ฝึกโลจิสติกส์ 2 ตัว (ขึ้น/ลง >= MOVE) จากคู่วันติดกันของราคา (col = retail หรือ ws) + สัญญาณ 20:30 ของวันก่อน ; start = ใช้ข้อมูลตั้งแต่วันใด"""
     import model as M
     g = eppo[eppo.fuel == fuel].drop_duplicates("day", keep="last").set_index("day").sort_index()
@@ -228,13 +247,14 @@ def fit_signal_model(tables, eppo: pd.DataFrame, fuel: str, last_signal_day: pd.
     yu, yd = (y >= MOVE).astype(float), (y <= -MOVE).astype(float)
     if not (0 < yu.sum() < len(y) and 0 < yd.sum() < len(y)):
         return None
-    out = {"up": M.fit_logistic(X, yu), "down": M.fit_logistic(X, yd), "n": int(len(y)), "n_up": int(yu.sum()), "n_down": int(yd.sum()),
+    dlock = DOWN_LOCK if lock and col == "retail" else {}
+    out = {"up": M.fit_logistic(X, yu), "down": fit_locked(X, yd, dlock), "n": int(len(y)), "n_up": int(yu.sum()), "n_down": int(yd.sum()),
            "from": str(min(days).date()), "to": str(max(days).date())}
     if col == "retail" and fuel in DOWN_FUND_FUELS and "fund" in g.columns:
         fund = np.array([float(g.fund[d]) for d in days])
         ok = ~np.isnan(fund)
         if ok.sum() >= 100 and 0 < yd[ok].sum() < ok.sum():
-            out["down_fund"] = M.fit_logistic(np.column_stack([X[ok], np.clip(fund[ok], *FUND_CLIP)]), yd[ok])
+            out["down_fund"] = fit_locked(np.column_stack([X[ok], np.clip(fund[ok], *FUND_CLIP)]), yd[ok], dlock, SIGNAL_FEATURES + ("fund",))
             out["down_fund_n"] = int(ok.sum())
     return out
 
