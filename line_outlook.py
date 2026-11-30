@@ -505,6 +505,25 @@ def wait_risk(fuel: str, rise: dict | None):
     return next((r for r in WAIT_RISK.get(fuel, ()) if amt >= r[0]), None)
 
 
+def rise_size(rise: dict | None) -> str:
+    """ขนาดการขึ้นที่ประกาศ : ใช้ราคาต่ำสุดตลาดโดยประมาณ (สิ่งที่ซื้อได้จริง) ก่อน แล้วจึงช่วงเรทของผู้ค้า
+    เจ้าของระบบ 30/11/2026 : เดิมแสดง "ก่อนราคาขึ้น +3.00" จากเรทสูงสุดของเชลล์เจ้าเดียว ทั้งที่ราคาต่ำสุดตลาดขึ้นราว +0.07"""
+    if not rise:
+        return ""
+    rng = rise_range(rise)
+    if rise.get("mkt") is not None:
+        return f"ราคาต่ำสุดตลาดคาดขึ้น ≈ {rise['mkt']:+.2f}" + (f" (ผู้ค้าประกาศ {rng})" if rng else "")
+    return f"ผู้ค้าประกาศขึ้น {rng}" if rng else "ผู้ค้าประกาศขึ้น (ยังไม่แจ้งเรท)"
+
+
+def rise_range(rise: dict | None) -> str:
+    """ช่วงเรทที่ผู้ค้าประกาศ เช่น '+0.95 ถึง +3.00' ; ไม่มีเรท = ''"""
+    lo, hi = (rise or {}).get("lo"), (rise or {}).get("hi", (rise or {}).get("amt"))
+    if hi is None:
+        return ""
+    return f"{hi:+.2f}" if lo is None or abs(hi - lo) < 0.005 else f"{lo:+.2f} ถึง {hi:+.2f}"
+
+
 def advice_line(f: dict, rise: dict | None) -> str:
     """คำตอบของคำถามที่ต้องตัดสินใจจริง : ซื้อก่อนราคาขึ้นคืนนี้ หรือรอช่วงบ่ายพรุ่งนี้ — เทียบกับราคา ณ จุดอ้างอิง 20:30 (ก่อนการขึ้นคืนนี้)
     หลักฐานฝั่ง "รอ"   : แนวโน้ม 24 ชม. ลง/ลงแรง หรือโมเดลรายช่วงเวลาบอกว่าราคา 16:30 พรุ่งนี้ต่ำกว่าคืนนี้ (เฉพาะทิศที่ผ่านเกณฑ์ walk-forward)
@@ -530,12 +549,14 @@ def advice_line(f: dict, rise: dict | None) -> str:
         buy.append(f"ราคา 16:30 น. พรุ่งนี้มักยังสูงกว่าคืนนี้ ({pct(pm)})")
     if noon and noon["call"] == "UP" and not wait and not buy:
         buy.append(f"ราคามักขึ้นภายในเที่ยงพรุ่งนี้ ({pct(noon)})")
-    amt = f" {rise['amt']:+.2f}" if rise and rise["amt"] is not None else ""
     at = f" เวลา {rise['when']} น." if rise and rise["when"] else ""
     before = f"ก่อน {rise['when']} น. คืนนี้" if rise and rise["when"] else "คืนนี้"
     why = lambda xs: [f"   • {x}" for x in xs]
-    known = [f"   ⚠ คืนนี้ราคาจะขึ้น{amt}{at} ตามประกาศ"] if rise else []
-    load = f"🛒 โหลด{before}" + (f" ก่อนราคาขึ้น{amt}" if rise else "")
+    size = rise_size(rise)
+    rng = rise_range(rise)
+    known = ([f"   ⚠ คืนนี้ผู้ค้าประกาศขึ้น{(' ' + rng) if rng else ''}{at}"
+              + (f" · ราคาต่ำสุดตลาดคาดขึ้น ≈ {rise['mkt']:+.2f}" if rise.get("mkt") is not None else "")] if rise else [])
+    load = f"🛒 โหลด{before}"
     risk = wait_risk(f.get("fuel_code", ""), rise) if wait and not buy else None
     if risk and risk[0] >= WAIT_BLOCK_RATE:
         # ประกาศขึ้นแรง : ไม่ฟันธงให้รอ (ย้อนหลังผิดทิศ 22%) แต่ยังบอกว่าโดยเฉลี่ยรอแล้วถูกกว่า ให้หน้างานเลือกตามความเสี่ยงที่รับได้
@@ -549,15 +570,29 @@ def advice_line(f: dict, rise: dict | None) -> str:
         if rise:
             out.append(known[0] + " — คำแนะนำนี้มองราคาสุทธิถึงบ่ายพรุ่งนี้ จึงให้เลี่ยงโหลดช่วงเช้าหลังราคาขึ้น")
     elif buy and not wait:
-        out = [load] + why(buy)
+        out = [load] + why(buy) + ([f"   • {size}"] if rise else [])
     elif buy and wait:
         out = ["⚖ สัญญาณขัดกัน ยังไม่แนะนำ"] + why([f"ชี้ให้โหลดคืนนี้: {x}" for x in buy] + [f"ชี้ให้รอ: {x}" for x in wait]) + known
     else:                                                  # ไม่มีสัญญาณ : ค่าเริ่มต้น = โหลดคืนนี้ (ดู DEFAULT_NOTE)
         out = [load, f"   • {DEFAULT_NOTE[f.get('fuel_code', '')]}" if f.get("fuel_code") in DEFAULT_NOTE else "   • ไม่มีสัญญาณว่าราคาจะลง"]
+        out += [f"   • {size}"] if rise else []
     # ข้อความนี้ถูกอ่านได้ถึง 24 ชม. หลังออก (เช่น พิมพ์ถามเช้าวันถัดไป) จึงระบุวันที่แทนคำว่า คืนนี้/พรุ่งนี้
     ref = pd.Timestamp(f["ref"])
     text = re.sub(r"พรุ่งนี้(?=[^\s:,.)])", f"วันที่ {ref + pd.Timedelta(days=1):%d/%m} ", "\n".join(out)).replace("พรุ่งนี้", f"วันที่ {ref + pd.Timedelta(days=1):%d/%m}")
     return re.sub(r"คืนนี้(?=[^\s:,.)])", f"คืน {ref:%d/%m} ", text).replace("คืนนี้", f"คืน {ref:%d/%m}")
+
+
+def advice_rise(inp: dict, fuel: str, same_night: bool) -> dict | None:
+    """ประกาศขึ้นคืนนี้สำหรับคำแนะนำ : pending_rise + ช่วงเรทและราคาต่ำสุดตลาดหลังปรับ (เดียวกับกล่อง "คืนนี้ตามประกาศ")
+    amt (เรทสูงสุด) ยังใช้กับกฎ "ไม่ฟันธง" ของดีเซล เพราะสถิติย้อนหลังวัดจากเรทสูงสุด"""
+    rise = pending_rise(inp, fuel) if same_night else None
+    if not rise:
+        return None
+    c = tonight_change(inp, fuel)
+    if c:
+        rise = dict(rise, lo=c["lo"], hi=c["hi"] if c["hi"] is not None else rise["amt"],
+                    mkt=None if c["after"] is None or c["now"] is None else round(c["after"] - c["now"], 2))
+    return rise
 
 
 def advice_lines(inp: dict, ok: list) -> list:
@@ -572,7 +607,7 @@ def advice_lines(inp: dict, ok: list) -> list:
     if not same_night:
         out.append(f"(ออกเมื่อ 20:30 น. {ref:%d/%m} — ช่วงโหลดก่อนราคาขึ้นของคืนนั้นผ่านไปแล้ว)")
     for fuel, name in ok:
-        out.append(f"{name}: {advice_line(dict(fuels[fuel], fuel_code=fuel), pending_rise(inp, fuel) if same_night else None)}")
+        out.append(f"{name}: {advice_line(dict(fuels[fuel], fuel_code=fuel), advice_rise(inp, fuel, same_night))}")
     return out + [f"(เทียบกับราคา ณ 20:30 น. {ref:%d/%m} · สำหรับรถที่ถึงคลังแล้ว ไม่รวมโควต้าและเวลาตัดรับออเดอร์ของคลัง)", ""]
 
 

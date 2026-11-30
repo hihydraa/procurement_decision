@@ -50,10 +50,11 @@ class FeatureTests(unittest.TestCase):
             {"provider": "A", "warehouse": "x", "fuel": "B7", "price": 40.0, "effective": "2026-10-20 08:00"},
             {"provider": "B", "warehouse": "y", "fuel": "B7", "price": 39.0, "effective": "2026-10-20 09:00"},
             {"provider": "B", "warehouse": "y", "fuel": "B7", "price": 41.5, "effective": "2026-10-20 23:59"},
-            {"provider": "C", "warehouse": "z", "fuel": "B7", "price": 35.0, "effective": "2026-10-10 09:00"}])   # เก่าเกิน 3 วัน
+            {"provider": "C", "warehouse": "z", "fuel": "B7", "price": 35.0, "effective": "2026-10-10 09:00"}])   # เก่าเกิน 1 วัน
         b = S.PriceBook(p)
         got = b.min_at("B7", [pd.Timestamp("2026-10-20 15:30"), pd.Timestamp("2026-10-21 15:30")])
-        self.assertEqual(list(got.round(2)), [39.0, 40.0])
+        # ราคาใช้ได้ไม่เกิน 1 วัน (เจ้าของระบบ 30/11/2026) : 21/10 15:30 ราคา A (20/10 08:00) เก่า 31.5 ชม. จึงไม่นับ เหลือ B 41.5
+        self.assertEqual(list(got.round(2)), [39.0, 41.5])
 
 
 class ModelTests(unittest.TestCase):

@@ -348,17 +348,22 @@ class AdviceTest(unittest.TestCase):
         f["h24"]["avg_move"] = 0.496
         self.assertIn("• แนวโน้ม 24 ชม. ลงแรง (ความเชื่อมั่น กลาง) · ย้อนหลังราคาต่างจากคืน 12/11 เฉลี่ย 0.50 บาท/ลิตร", L.advice_line(f, None))
         self.assertIn("• ราคา 16:30 น. วันที่ 13/11 มักต่ำกว่าคืน 12/11 (ย้อนหลังถูก 64% จาก 163 ครั้ง)", wait)
-        self.assertIn("⚠ คืน 12/11 ราคาจะขึ้น +1.00 เวลา 23:30 น. ตามประกาศ", wait)
+        self.assertIn("⚠ คืน 12/11 ผู้ค้าประกาศขึ้น +1.00 เวลา 23:30 น.", wait)
         self.assertIn("เลี่ยงโหลดช่วงเช้าหลังราคาขึ้น", wait)
         buy = L.advice_line(self._f("UP", (20, "16:30", "UP", True, 154, 0.68)), self.RISE)
-        self.assertTrue(buy.startswith("🛒 โหลดก่อน 23:30 น. คืน 12/11 ก่อนราคาขึ้น +1.00"))
+        self.assertTrue(buy.startswith("🛒 โหลดก่อน 23:30 น. คืน 12/11\n"))
+        self.assertTrue(buy.endswith("\n   • ผู้ค้าประกาศขึ้น +1.00"))
+        # มีราคาต่ำสุดตลาดหลังปรับ : บอกสิ่งที่ซื้อได้จริงก่อนช่วงเรท (26/11/2026 เดิมขึ้น "+3.00" จากเชลล์เจ้าเดียว)
+        mkt = L.advice_line(self._f("UP", (20, "16:30", "UP", True, 154, 0.68)), dict(self.RISE, lo=0.95, hi=3.0, mkt=0.07))
+        self.assertTrue(mkt.endswith("\n   • ราคาต่ำสุดตลาดคาดขึ้น ≈ +0.07 (ผู้ค้าประกาศ +0.95 ถึง +3.00)"))
+        self.assertNotIn("ก่อนราคาขึ้น", mkt)
         self.assertTrue(L.advice_line(self._f("UP"), None).startswith("🛒 โหลดคืน 12/11\n   • แนวโน้ม 24 ชม. ขึ้น"))
         both = L.advice_line(self._f("UP_STRONG", (20, "16:30", "DOWN", True, 186, 0.69)), self.RISE)
         self.assertTrue(both.startswith("⚖ สัญญาณขัดกัน ยังไม่แนะนำ"))
         self.assertIn("ชี้ให้โหลดคืน 12/11: แนวโน้ม 24 ชม. ขึ้นแรง", both)
         self.assertIn("ชี้ให้รอ: ราคา 16:30 น.", both)
         none = L.advice_line(self._f("UNCLEAR", (20, "16:30", "DOWN", False, 110, 0.56)), self.RISE)      # ทิศที่ไม่ผ่านเกณฑ์ไม่ถูกใช้
-        self.assertTrue(none.startswith("🛒 โหลดก่อน 23:30 น. คืน 12/11 ก่อนราคาขึ้น +1.00\n   • ไม่มีสัญญาณว่าราคาจะลง"))   # ไม่มีสัญญาณ = ค่าเริ่มต้น โหลดคืนนั้น
+        self.assertTrue(none.startswith("🛒 โหลดก่อน 23:30 น. คืน 12/11\n   • ไม่มีสัญญาณว่าราคาจะลง"))   # ไม่มีสัญญาณ = ค่าเริ่มต้น โหลดคืนนั้น
         self.assertEqual(L.advice_line(self._f(), None), "🛒 โหลดคืน 12/11\n   • ไม่มีสัญญาณว่าราคาจะลง")
         self.assertIn("ย้อนหลังวันแบบนี้ราคาบ่ายวันถัดไปแพงกว่าคืน 12/11 เฉลี่ย 0.08 บาท/ลิตร", L.advice_line(dict(self._f(), fuel_code="B7"), None))
         self.assertIn("เฉลี่ย 0.05 บาท/ลิตร", L.advice_line(dict(self._f(), fuel_code="G95"), None))
@@ -376,7 +381,7 @@ class AdviceTest(unittest.TestCase):
         self.assertNotIn("📢", text)                                                      # ไม่แสดงรายการประกาศซ้ำ (ผู้ซื้อเห็นอยู่แล้ว)
         self.assertNotIn("ไออาร์", text)
         self.assertLess(text.index("🧭"), text.index("ราคาส่ง (Jobber) · 24 ชม.ข้างหน้า"))
-        self.assertIn("ดีเซล: 🛒 โหลดก่อน 23:30 น. คืน 12/11 ก่อนราคาขึ้น +1.00\n   • ไม่มีสัญญาณว่าราคาจะลง — ย้อนหลังวันแบบนี้ราคาบ่ายวันถัดไปแพงกว่าคืน 12/11 เฉลี่ย 0.08 บาท/ลิตร", text)
+        self.assertIn("ดีเซล: 🛒 โหลดก่อน 23:30 น. คืน 12/11\n   • ไม่มีสัญญาณว่าราคาจะลง — ย้อนหลังวันแบบนี้ราคาบ่ายวันถัดไปแพงกว่าคืน 12/11 เฉลี่ย 0.08 บาท/ลิตร\n   • ผู้ค้าประกาศขึ้น +0.75 ถึง +1.00", text)
         self.assertIn("แก๊สโซฮอล์ 95: ⏳ รอโหลดบ่ายวันที่ 13/11 (หลัง 16:00 น.)", text)
         self.assertNotIn("เวลาซื้อวันที่", text)                                           # ส่วนเดิมถูกแทนด้วยส่วนนี้
         self.assertNotIn("คืนนี้", text.split(L.SEP)[0])                                  # ระบุวันที่เสมอ ไม่ใช้คำว่า คืนนี้/พรุ่งนี้

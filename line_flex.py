@@ -78,7 +78,7 @@ def advice_bubble(inp: dict, ok: list):
     same_night = pd.Timestamp(inp["asof"]).normalize() == ref.normalize()
     body = []
     for i, (fuel, name) in enumerate(ok):
-        lines = L.advice_line(dict(fuels[fuel], fuel_code=fuel), L.pending_rise(inp, fuel) if same_night else None).split("\n")
+        lines = L.advice_line(dict(fuels[fuel], fuel_code=fuel), L.advice_rise(inp, fuel, same_night)).split("\n")
         head = lines[0].strip()
         tone = "up" if head.startswith("🛒") else "down" if head.startswith("⏳") else "flat"
         rows = [txt(name, "sm", C["sub"], bold=True), txt(head, "lg", C[tone], bold=True)]
