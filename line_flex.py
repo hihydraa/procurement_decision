@@ -78,7 +78,8 @@ def advice_bubble(inp: dict, ok: list):
     same_night = pd.Timestamp(inp["asof"]).normalize() == ref.normalize()
     body = []
     for i, (fuel, name) in enumerate(ok):
-        lines = L.advice_line(dict(fuels[fuel], fuel_code=fuel), L.advice_rise(inp, fuel, same_night)).split("\n")
+        a = L.advice_line(dict(fuels[fuel], fuel_code=fuel), L.advice_rise(inp, fuel, same_night))
+        lines = (a if same_night else L.expire_advice(a)).split("\n")
         head = lines[0].strip()
         tone = "up" if head.startswith("🛒") else "down" if head.startswith("⏳") else "flat"
         rows = [txt(name, "sm", C["sub"], bold=True), txt(head, "lg", C[tone], bold=True)]
@@ -258,7 +259,9 @@ def build_flex(inp: dict, log: pd.DataFrame, retail: pd.DataFrame = None, on_dem
     asof = pd.Timestamp(inp["asof"])
     bad = {fuel: L.usable((inp.get("fuels") or {}).get(fuel), asof, on_demand) for fuel, _ in L.FUELS}
     ok = [(fuel, name) for fuel, name in L.FUELS if not bad[fuel]]
-    first = advice_bubble(inp, ok) or dispatch_bubble(inp)
-    bubbles = [b for b in (first, jobber_bubble(inp, bad, on_demand), retail_bubble(retail, asof), perf_bubble(log)) if b]
+    adv = advice_bubble(inp, ok)
+    # อ่านวันถัดไป : แผนส่งรถของวันนี้ขึ้นก่อน แล้วตามด้วยคำแนะนำของคืนก่อน (เจ้าของระบบ 1/12/2026 : เดิมแผนส่งรถถูกซ่อนเมื่อมีคำแนะนำ)
+    head = [adv] if adv and not L.advice_stale(inp, ok) else [dispatch_bubble(inp), adv]
+    bubbles = [b for b in (*head, jobber_bubble(inp, bad, on_demand), retail_bubble(retail, asof), perf_bubble(log)) if b]
     out = {"altText": alt_text(inp, bad), "contents": {"type": "carousel", "contents": bubbles}}
     return out if len(json.dumps(out, ensure_ascii=False).encode("utf-8")) <= MAX_BYTES else None

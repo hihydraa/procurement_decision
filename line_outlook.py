@@ -642,6 +642,22 @@ def advice_rise(inp: dict, fuel: str, same_night: bool) -> dict | None:
     return rise
 
 
+def advice_stale(inp: dict, ok: list) -> bool:
+    """คำแนะนำ 'ควรโหลดเมื่อไร' มาจากคืนก่อน (อ่านวันถัดไป) — คืนนั้นผ่านไปแล้ว"""
+    fuels = inp.get("fuels", {})
+    if not ok or pd.Timestamp(fuels[ok[0][0]]["ref"]).strftime("%H:%M") != "20:30":
+        return False
+    return pd.Timestamp(inp["asof"]).normalize() != pd.Timestamp(fuels[ok[0][0]]["ref"]).normalize()
+
+
+def expire_advice(text: str) -> str:
+    """อ่านวันถัดไป (เจ้าของระบบ 1/12/2026) : คำแนะนำ '🛒 โหลด…คืนก่อน' เลยเวลาแล้ว → บอกว่าเลยเวลา ไม่ให้ดูเหมือนคำสั่งให้โหลด"""
+    head, _, rest = text.partition("\n")
+    if not head.startswith("🛒"):
+        return text
+    return f"⌛ เลยเวลาแล้ว (เดิม: {head[1:].strip()})" + ("\n" + rest if rest else "")
+
+
 def advice_lines(inp: dict, ok: list) -> list:
     """ส่วน 'ควรซื้อเมื่อไร' : เฉพาะคำทายรอบ 20:30 (โมเดลรายช่วงเวลามีเฉพาะรอบนี้)"""
     fuels = inp.get("fuels", {})
@@ -654,7 +670,8 @@ def advice_lines(inp: dict, ok: list) -> list:
     if not same_night:
         out.append(f"(ออกเมื่อ 20:30 น. {ref:%d/%m} — ช่วงโหลดก่อนราคาขึ้นของคืนนั้นผ่านไปแล้ว)")
     for fuel, name in ok:
-        out.append(f"{name}: {advice_line(dict(fuels[fuel], fuel_code=fuel), advice_rise(inp, fuel, same_night))}")
+        a = advice_line(dict(fuels[fuel], fuel_code=fuel), advice_rise(inp, fuel, same_night))
+        out.append(f"{name}: {a if same_night else expire_advice(a)}")
     return out + [f"(เทียบกับราคา ณ 20:30 น. {ref:%d/%m} · สำหรับรถที่ถึงคลังแล้ว ไม่รวมโควต้าและเวลาตัดรับออเดอร์ของคลัง)", ""]
 
 
@@ -798,7 +815,9 @@ def build_message(inp: dict, log: pd.DataFrame, on_demand: bool = False, retail:
     ok = [(fuel, name) for fuel, name in FUELS if not bad[fuel]]
     ref_id = f"{asof:%Y-%m-%d} 20:30"
     adv = advice_lines(inp, ok)
-    lines = ["🛢 พยากรณ์ราคาน้ำมัน"] + (adv or (dispatch_lines(inp) if on_demand else [])) + section(("① " if retail is not None else "") + "ราคาส่ง (Jobber) · 24 ชม.ข้างหน้า", "ราคาต่ำสุดที่ผู้ค้าส่งประกาศหน้าคลัง จะขึ้นหรือลง")
+    # อ่านวันถัดไป : แผนส่งรถของวันนี้ (12:00–15:30 / 15:30–20:30) ขึ้นก่อนคำแนะนำของคืนก่อน (เจ้าของระบบ 1/12/2026)
+    disp = dispatch_lines(inp) if on_demand and (not adv or advice_stale(inp, ok)) else []
+    lines = ["🛢 พยากรณ์ราคาน้ำมัน"] + disp + adv + section(("① " if retail is not None else "") + "ราคาส่ง (Jobber) · 24 ชม.ข้างหน้า", "ราคาต่ำสุดที่ผู้ค้าส่งประกาศหน้าคลัง จะขึ้นหรือลง")
     tonight = tonight_lines(inp)
     lines += tonight
     if ok:
