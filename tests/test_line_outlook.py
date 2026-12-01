@@ -263,13 +263,18 @@ class SendTest(unittest.TestCase):
         self.assertEqual(c["append"][0][0][2], "sent")
         self.assertIn("กองทุนฉบับที่ 195 (มีผล 13/11)", c["append"][0][0][3])
         self.assertIn("พิมพ์ forecast", c["append"][0][0][3])
-        self.assertEqual(self._run(ok, fund=None)["post"], 0)                                                 # ไม่มีประกาศกองทุน = ไม่ส่ง
+        self.assertEqual(c["append"][0][1][0], "night-20261112-B7")                                           # ดีเซลรอบ 20:30 รวมในข้อความเดียวกัน (1/12/2026)
+        c = self._run(ok, fund=None)
+        self.assertEqual((c["post"], [r[0] for r in c["append"][0]]), (1, ["night-20261112-B7"]))           # ไม่มีประกาศกองทุน = ส่งเฉพาะดีเซลรอบ 20:30
         self.assertEqual(self._run({})["post"], 0)                                                            # ไม่มี Secret
         self.assertEqual(self._run({**ok, "LINE_TEST_USER_ID": "C" + UID[1:]})["post"], 0)                    # รหัสกลุ่ม
         self.assertEqual(self._run(ok, argv=("--dry",))["post"], 0)
         self.assertEqual(self._run(ok, now="2026-11-13 04:30")["post"], 0)                                    # หลังเที่ยงคืน (คนละวัน)
         self.assertEqual(self._run(ok, now="2026-11-12 19:50")["post"], 1)                                    # ประกาศก่อน 20:30 ส่งได้ทันที
-        self.assertEqual(self._run(ok, sent_rows=[L.LOG_COLUMNS, ["fund-195-20261113", "x", "sent"]])["post"], 0)  # ส่งแล้ว
+        c = self._run(ok, sent_rows=[L.LOG_COLUMNS, ["fund-195-20261113", "x", "sent"]])
+        self.assertEqual((c["post"], [r[0] for r in c["append"][0]]), (1, ["night-20261112-B7"]))           # กองทุนส่งแล้ว ส่งเฉพาะที่ยังไม่ส่ง
+        self.assertEqual(self._run(ok, sent_rows=[L.LOG_COLUMNS, ["fund-195-20261113", "x", "sent"],
+                                                  ["night-20261112-B7", "x", "sent"]])["post"], 0)            # ส่งครบแล้ว
 
 
 if __name__ == "__main__":

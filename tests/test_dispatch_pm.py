@@ -110,3 +110,43 @@ class DispatchDisplayTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DieselAlertTest(unittest.TestCase):
+    """แจ้งเตือนดีเซลเที่ยง/ค่ำ (เจ้าของระบบ 1/12/2026 : เริ่มส่งรถจริง)"""
+
+    def _noon(self, code="NORMAL"):
+        inp = T._inp(asof="2026-12-01 13:40", ref="2026-11-30 20:30")
+        inp["dispatch"] = L.dispatch_input(_decisions(b7=code, asof="2026-12-01 13:40", win="D12"), _dlog(), 10)
+        return inp
+
+    def _night(self, win="D20", asof="2026-12-01 20:47"):
+        inp = T._inp(b7="UP_STRONG", asof=asof, ref="2026-12-01 20:30")
+        inp["dispatch"] = L.dispatch_input(_decisions(b7="URGENT", asof=asof, win=win), _dlog(), 10)
+        return inp
+
+    def test_noon_every_verdict_once_a_day_before_1530(self):
+        text, ref = L.noon_alert(self._noon(), pd.Timestamp("2026-12-01 13:45"))
+        self.assertEqual(ref, "noon-20261201-D12-B7")
+        self.assertIn("ดีเซล แผนส่งรถ 12:00–15:30 (ข้อมูล 13:40 น.)", text)
+        self.assertIn("➖ ส่งตามแผน", text)
+        self.assertIn("ถึงคลังราว 23:40", text)
+        self.assertTrue(text.endswith("พิมพ์ forecast ในกลุ่มเพื่อดูรายละเอียด"))
+        self.assertIn("⚡ เร่งส่งรถ", L.noon_alert(self._noon("URGENT"), pd.Timestamp("2026-12-01 13:45"))[0])
+        self.assertEqual(L.noon_alert(self._noon(), pd.Timestamp("2026-12-01 15:31")), (None, None))   # เลยช่วงแล้ว
+        self.assertEqual(L.noon_alert(_inp_pm(), pd.Timestamp("2026-11-24 15:50")), (None, None))      # ช่วง 15:30 ใช้ dispatch_alert เดิม
+
+    def test_night_outlook_and_d20_in_one_message(self):
+        text, ref = L.night_alert(self._night(), pd.Timestamp("2026-12-01 20:50"))
+        self.assertEqual(ref, "night-20261201-B7")
+        self.assertIn("แนวโน้ม 24 ชม.: 📈📈 ขึ้นแรง", text)
+        self.assertIn("แผนส่งรถหลัง 20:30: ⚡ เร่งส่งรถ", text)
+        text, _ = L.night_alert(self._night(win="D15"), pd.Timestamp("2026-12-01 20:50"))
+        self.assertIn("แผนส่งรถหลัง 20:30: ยังไม่มีผลรอบนี้", text)
+
+    def test_night_not_before_2030_data_or_next_day(self):
+        early = self._night(asof="2026-12-01 18:10")                                                  # รอบล่วงหน้าเพราะกองทุน
+        self.assertEqual(L.night_alert(early, pd.Timestamp("2026-12-01 18:15")), (None, None))
+        self.assertEqual(L.night_alert(self._night(), pd.Timestamp("2026-12-02 00:10")), (None, None))
+        stale = T._inp(asof="2026-12-01 20:47", ref="2026-11-30 20:30")
+        self.assertEqual(L.night_alert(stale, pd.Timestamp("2026-12-01 20:50")), (None, None))

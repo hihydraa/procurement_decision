@@ -12,7 +12,7 @@
 ความปลอดภัย : ปลายทางมาจาก Secret LINE_TEST_USER_ID เท่านั้น และต้องเป็นรหัสผู้ใช้ (ขึ้นต้น U) — รหัสกลุ่ม/ห้อง (C/R) ถูกปฏิเสธ
               ไม่มี Secret = ไม่ส่ง (ไม่ถือเป็นข้อผิดพลาด) ; ส่งครั้งเดียวต่อจุดอ้างอิง (บันทึกในแท็บ LineTestLog)
 
-การส่งเข้าไลน์ส่วนตัว (ตั้งแต่ 20/11/2026) : ส่งเฉพาะ "แจ้งเตือนประกาศกองทุน" สั้น ๆ (fund_alert) ครั้งเดียวต่อฉบับ เมื่อคำทายรอบคืนนี้นับประกาศนั้นแล้ว (วันเดียวกับข้อมูล ไม่จำกัดเวลา)
+การส่งเข้าไลน์ส่วนตัว (ตั้งแต่ 20/11/2026 ; เพิ่มแผนส่งรถ 24/11 และดีเซลเที่ยง/ค่ำ 1/12 — รวมเป็นข้อความเดียวต่อรอบ) : เดิมส่งเฉพาะ "แจ้งเตือนประกาศกองทุน" สั้น ๆ (fund_alert) ครั้งเดียวต่อฉบับ เมื่อคำทายรอบคืนนี้นับประกาศนั้นแล้ว (วันเดียวกับข้อมูล ไม่จำกัดเวลา)
           แทนข้อความเต็มประจำคืน — เจ้าของพิมพ์ forecast เพื่อดูการ์ด Flex เอง ; ข้อความเต็มยังพิมพ์ไว้ใน log ของ workflow
 
 ขั้นตอน : main.py เขียน line_outlook_input.json → log_outlook.py เติมผลจริง → python line_outlook.py [--dry]
@@ -164,6 +164,53 @@ def dispatch_alert(inp: dict, now: pd.Timestamp) -> tuple:
         lines += [f"{name}: {v['verdict']} — {v['why']}", f"   {v['live']}"]
     lines.append("พิมพ์ forecast เพื่อดูรายละเอียด")
     return "\n".join(lines), f"dispatch-{asof:%Y%m%d}-{DISPATCH_ALERT_WINDOW}"
+
+
+# ---------- แจ้งเตือนดีเซลเมื่อมีผลพยากรณ์ 3 ส่วนที่ใช้งานจริง (เจ้าของระบบ 1/12/2026 : เริ่มส่งรถจริงสัปดาห์นี้) ----------
+# ส่งข้อความสั้นเข้าไลน์ส่วนตัว แล้วเจ้าของพิมพ์ forecast ในกลุ่มเอง (ตอบกลับในกลุ่มไม่กินโควตา broadcast)
+#   เที่ยง : แผนส่งรถ 12:00–15:30 (D12) ทุกคำแนะนำ ครั้งเดียวต่อวัน ก่อน 15:30
+#   ค่ำ   : แนวโน้ม 24 ชม. รอบ 20:30 + แผนส่งรถหลัง 20:30 (D20) รวมข้อความเดียว ครั้งเดียวต่อวัน (ตั้งแต่ 20:30 ถึงก่อนเที่ยงคืน)
+ALERT_FUEL = "B7"
+NOON_ALERT_WINDOW, NOON_ALERT_UNTIL = "D12", "15:30"
+NIGHT_DISPATCH_WINDOW = "D20"
+
+
+def _alert_dispatch(inp: dict, window: str):
+    x = (inp.get("dispatch") or {}).get(ALERT_FUEL)
+    return x if x and x.get("window") == window else None
+
+
+def noon_alert(inp: dict, now: pd.Timestamp) -> tuple:
+    """(ข้อความ, ref_id) ของแผนส่งรถดีเซลช่วง 12:00–15:30 ; ไม่มี/นอกเวลา = (None, None)"""
+    x = _alert_dispatch(inp, NOON_ALERT_WINDOW)
+    if not x:
+        return None, None
+    asof = pd.Timestamp(x["asof"])
+    if now.normalize() != asof.normalize() or now.strftime("%H:%M") >= NOON_ALERT_UNTIL:
+        return None, None
+    v = dispatch_view(x)
+    lines = [f"🚚 ดีเซล แผนส่งรถ 12:00–15:30 (ข้อมูล {asof:%H:%M} น.)", f"{v['verdict']} — {v['why']}", f"   {v['arrive']}", f"   {v['live']}",
+             "พิมพ์ forecast ในกลุ่มเพื่อดูรายละเอียด"]
+    return "\n".join(lines), f"noon-{asof:%Y%m%d}-{NOON_ALERT_WINDOW}-{ALERT_FUEL}"
+
+
+def night_alert(inp: dict, now: pd.Timestamp) -> tuple:
+    """(ข้อความ, ref_id) เมื่อคำทายดีเซลรอบ 20:30 ของวันนี้ออกแล้ว (ข้อมูลหลัง 20:30) + แผนส่งรถหลัง 20:30 ถ้ามี ; ไม่ใช่ = (None, None)"""
+    f = (inp.get("fuels") or {}).get(ALERT_FUEL)
+    asof = pd.Timestamp(inp["asof"])
+    if not f or usable(f, asof) or asof < pd.Timestamp(f["ref"]) or not in_send_window(now, asof):
+        return None, None
+    ref = pd.Timestamp(f["ref"])
+    h = f["h24"]
+    lines = [f"🌙 ดีเซล รอบ 20:30 (ข้อมูล {asof:%H:%M} น.)", f"แนวโน้ม 24 ชม.: {line_flex_tier(h['tier'])}"]
+    x = _alert_dispatch(inp, NIGHT_DISPATCH_WINDOW)
+    if x:
+        v = dispatch_view(x)
+        lines += [f"แผนส่งรถหลัง 20:30: {v['verdict']} — {v['why']}", f"   {v['arrive']}", f"   {v['live']}"]
+    else:
+        lines.append("แผนส่งรถหลัง 20:30: ยังไม่มีผลรอบนี้")
+    lines.append("พิมพ์ forecast ในกลุ่มเพื่อดูรายละเอียด")
+    return "\n".join(lines), f"night-{ref:%Y%m%d}-{ALERT_FUEL}"
 
 
 # ---------- แจ้งเตือนเมื่อมีประกาศกองทุน (เจ้าของระบบ 20/11/2026) ----------
@@ -878,6 +925,12 @@ def main(argv=None) -> int:
         alerts.append((text, ref_id))
     else:
         print("[LINE] แผนส่งรถช่วง 15:30–19:00: ไม่มีคำแนะนำเร่งส่ง/ชะลอ (หรือนอกเวลา)")
+    for name, fn in (("แผนส่งรถดีเซล 12:00–15:30", noon_alert), ("ดีเซลรอบ 20:30", night_alert)):    # เจ้าของระบบ 1/12/2026
+        text, ref_id = fn(inp, now)
+        if text:
+            alerts.append((text, ref_id))
+        else:
+            print(f"[LINE] {name}: ยังไม่มีผลของวันนี้ (หรือนอกเวลา)")
     if not alerts:
         return 0
     for text, _ in alerts:
@@ -895,13 +948,19 @@ def main(argv=None) -> int:
     if ensure_tab(tok, SHEET_ID, LOG_TAB):
         sheets_update(tok, SHEET_ID, f"{LOG_TAB}!A1", [LOG_COLUMNS])
     sent_rows = sheets_get(tok, SHEET_ID, f"{LOG_TAB}!A1:C5000")
+    todo = []
     for text, ref_id in alerts:
         if already_sent(sent_rows, ref_id):
             print(f"[LINE] ส่งของ {ref_id} ไปแล้ว — ไม่ส่งซ้ำ")
-            continue
-        status = push(text, token, uid)
-        sheets_append(tok, SHEET_ID, f"{LOG_TAB}!A1:D1", [[ref_id, datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d %H:%M"), status, text]])
-        print(f"[LINE] {ref_id}: {status}")
+        else:
+            todo.append((text, ref_id))
+    if not todo:
+        return 0
+    text = "\n\n".join(t for t, _ in todo)                         # รวมเป็นข้อความเดียวต่อรอบ (ประหยัดโควตาข้อความ)
+    status = push(text, token, uid)
+    stamp = datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d %H:%M")
+    sheets_append(tok, SHEET_ID, f"{LOG_TAB}!A1:D1", [[ref_id, stamp, status, t] for t, ref_id in todo])
+    print(f"[LINE] {', '.join(r for _, r in todo)}: {status}")
     return 0
 
 
