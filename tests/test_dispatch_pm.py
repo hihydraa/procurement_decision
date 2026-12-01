@@ -150,3 +150,41 @@ class DieselAlertTest(unittest.TestCase):
         self.assertEqual(L.night_alert(self._night(), pd.Timestamp("2026-12-02 00:10")), (None, None))
         stale = T._inp(asof="2026-12-01 20:47", ref="2026-11-30 20:30")
         self.assertEqual(L.night_alert(stale, pd.Timestamp("2026-12-01 20:50")), (None, None))
+
+
+class NextDayOrderTest(unittest.TestCase):
+    """อ่านวันถัดไป (1/12/2026) : แผนส่งรถของวันนี้ต้องไม่ถูกซ่อนด้วยคำแนะนำของคืนก่อน และ '🛒 โหลดคืนก่อน' ต้องบอกว่าเลยเวลา"""
+
+    def _inp(self, asof="2026-12-01 12:18"):
+        inp = T._inp(b7="DOWN_STRONG", g95="UNCLEAR", asof=asof, ref="2026-11-30 20:30")
+        inp["dispatch"] = L.dispatch_input(_decisions(b7="NORMAL", asof=asof, win="D12"), _dlog(), 10)
+        return inp
+
+    def test_expire_advice(self):
+        self.assertEqual(L.expire_advice("🛒 โหลดคืน 30/11\n   • เหตุผล"), "⌛ เลยเวลาแล้ว (เดิม: โหลดคืน 30/11)\n   • เหตุผล")
+        self.assertEqual(L.expire_advice("⏳ รอโหลดบ่ายวันที่ 01/12 (หลัง 16:00 น.)"), "⏳ รอโหลดบ่ายวันที่ 01/12 (หลัง 16:00 น.)")
+
+    def test_flex_puts_today_dispatch_first(self):
+        out = F.build_flex(self._inp(), T._log())
+        kinds = [json_text(b) for b in out["contents"]["contents"]]
+        self.assertIn("ส่งรถ", kinds[0])
+        if any("ควรโหลดเมื่อไร" in k for k in kinds):
+            self.assertIn("ควรโหลดเมื่อไร", kinds[1])
+            self.assertNotIn("🛒", kinds[1])
+
+    def test_text_puts_today_dispatch_first(self):
+        text, _ = L.build_message(self._inp(), T._log(), on_demand=True)
+        i = text.find("🚚 ส่งรถตอนนี้ดีไหม")
+        self.assertGreater(i, 0)
+        j = text.find("🧭")
+        self.assertTrue(j == -1 or i < j)
+
+    def test_same_night_keeps_advice_first(self):
+        inp = self._inp(asof="2026-11-30 20:47")
+        self.assertFalse(L.advice_stale(inp, [("B7", "ดีเซล")]))
+        self.assertTrue(L.advice_stale(self._inp(), [("B7", "ดีเซล")]))
+
+
+def json_text(b):
+    import json
+    return json.dumps(b, ensure_ascii=False)
