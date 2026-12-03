@@ -174,8 +174,10 @@ class KnownPrices:
         return self.p.iloc[lo:n]
 
     @staticmethod
-    def latest(snap: pd.DataFrame, t: pd.Timestamp) -> pd.Series:
-        w = snap[(snap.eff <= t) & (snap.eff >= t - pd.Timedelta(days=MARKET_MAX_AGE_DAYS))]
+    def latest(snap: pd.DataFrame, t: pd.Timestamp, since: pd.Timestamp = None) -> pd.Series:
+        """ราคาล่าสุดต่อ (ผู้ขาย, คลัง) ที่มีผล <= t ; ไม่เก่ากว่า MARKET_MAX_AGE_DAYS นับจาก t (หรือนับจาก since ถ้าระบุ)"""
+        lo = (since if since is not None else t) - pd.Timedelta(days=MARKET_MAX_AGE_DAYS)
+        w = snap[(snap.eff <= t) & (snap.eff >= lo)]
         if w.empty:
             return pd.Series(dtype=float)
         return w.sort_values(["eff", "msg"]).groupby("key").price.last()
@@ -194,7 +196,9 @@ def price_features(kp: KnownPrices, asof: pd.Timestamp, hz: int) -> dict:
     if now.empty:
         return out
     p0 = float(now.min())
-    fut = kp.latest(snap, asof + pd.Timedelta(hours=hz))
+    # ราคาตลาด ณ asof+hz ตามที่รู้ตอนนี้ = ราคาปัจจุบัน (อายุนับจาก asof) + ราคาที่โพสต์แล้วแต่มีผลภายหลัง
+    # (แก้ 3/12/2026 : หลังเปลี่ยนอายุราคาเป็น 1 วัน การนับอายุจาก asof+hz ตัดราคาปัจจุบันทิ้ง → pend = ราคาที่ประกาศอย่างเดียว ไม่ใช่ราคาต่ำสุดตลาด)
+    fut = kp.latest(snap, asof + pd.Timedelta(hours=hz), since=asof)
     out["pend"] = float(fut.min()) - p0 if len(fut) else 0.0
     both = pd.concat([now.rename("a"), fut.rename("b")], axis=1).dropna()
     d = both.b - both.a

@@ -272,3 +272,19 @@ class FundTriggeredEveningTest(unittest.TestCase):
             d = E.decide_outlook("DIESEL", pd.Timestamp("2026-11-19 19:45"), t.set_prices(_feed()), params)
         self.assertEqual((d["ref"], d["source"]), (pd.Timestamp("2026-11-19 20:30"), "E"))
         self.assertAlmostEqual(d["features"]["fund_next"], 0.41)
+
+
+class PendMarketTest(unittest.TestCase):
+    """pend = ราคาต่ำสุดตลาด ณ asof+hz ตามที่ประกาศแล้ว − ตอนนี้ ; ต้องรวมราคาปัจจุบันของเจ้าที่ไม่ได้ประกาศด้วย (แก้ 3/12/2026)"""
+
+    def test_partial_announcement_keeps_cheapest(self):
+        import signals as S
+        p = pd.DataFrame([("2026-12-03", "08:00", "2026-12-03 08:00", "A", "x", "B7", 38.56),
+                          ("2026-12-03", "08:00", "2026-12-03 08:00", "B", "y", "B7", 38.72),
+                          ("2026-12-03", "17:30", "2026-12-04 02:00", "B", "y", "B7", 39.25)],     # B ประกาศขึ้น มีผลตีสอง ; A (ถูกสุด) ไม่ประกาศ
+                         columns=["msg_date", "msg_time", "effective", "provider", "warehouse", "fuel", "price"])
+        kp = S.KnownPrices(p, "B7")
+        for hz in (24, 48):
+            f = S.price_features(kp, pd.Timestamp("2026-12-03 20:30"), hz)
+            self.assertAlmostEqual(f["pend"], 0.0)          # ราคาต่ำสุดยังเป็น A 38.56
+            self.assertEqual((f["pend_up_n"], f["pend_dn_n"]), (1, 0))
