@@ -105,16 +105,18 @@ class ShippedModelTest(unittest.TestCase):
 
     def test_only_gated_key_uses_v2(self):
         o = self.params["outlook"]
-        self.assertEqual(o.get("feature_set"), {**{k: "v2" for k in M.OUTLOOK_V2_KEYS}, **{k: "v1s" for k in M.OUTLOOK_STALE_KEYS}})
+        want = {**{k: "v2" for k in M.OUTLOOK_V2_KEYS}, **{k: "v1s" for k in M.OUTLOOK_STALE_KEYS}, **{k: "v1sp" for k in M.OUTLOOK_STALE_PEND_KEYS}}
+        self.assertEqual(o.get("feature_set"), want)
         for key, mm in o["models"].items():
-            n = len(M.FEATURES_V2) if key in M.OUTLOOK_V2_KEYS else len(M.FEATURES) + 2 if key in M.OUTLOOK_STALE_KEYS else len(M.FEATURES)
+            n = (len(M.FEATURES_V2) if key in M.OUTLOOK_V2_KEYS else len(M.FEATURES) + 5 if key in M.OUTLOOK_STALE_PEND_KEYS
+                 else len(M.FEATURES) + 2 if key in M.OUTLOOK_STALE_KEYS else len(M.FEATURES))
             for side in mm.values():
                 if isinstance(side, dict) and "w" in side:
                     self.assertEqual(len(side["w"]), n, key)
         for key in M.OUTLOOK_V2_KEYS + M.OUTLOOK_STALE_KEYS:
             for side in o["models_v1"][key].values():
-                if isinstance(side, dict) and "w" in side:
-                    self.assertEqual(len(side["w"]), len(M.FEATURES))
+                if isinstance(side, dict) and "w" in side:              # v1sp : คู่ขนาน = ชุด v1s เดิม (8 + 2)
+                    self.assertEqual(len(side["w"]), len(M.FEATURES) + (2 if key in M.OUTLOOK_STALE_PEND_KEYS else 0))
 
     def _run(self, fuel, tables):
         with mock.patch("engine.feed_status", return_value={"alive": True, "newest": None}):
@@ -132,7 +134,11 @@ class ShippedModelTest(unittest.TestCase):
         self.assertIn("ใช้โมเดลชุดเดิม", out1["note"])
         self.assertTrue(all(0.0 <= v <= 1.0 for v in out1["horizons"][0]["p"].values()))
         d = self._run("DIESEL", S.Tables().set_prices(_feed()))
-        self.assertEqual([x["feature_set"] for x in d["horizons"]], ["v1s", "v1"])     # ดีเซล 24 ชม. = ชุด v1s ; 48 ชม. คงเดิม
+        self.assertEqual([x["feature_set"] for x in d["horizons"]], ["v1sp", "v1"])    # ดีเซล 24 ชม. = v1s + ราคาประกาศล่วงหน้า (3/12/2026) ; 48 ชม. คงเดิม
+        self.assertIn(d["horizons"][0]["old"]["tier"], M.OUTLOOK_TIERS)                # v1s เดิมทายคู่ขนาน
+        d0 = self._run("DIESEL", S.Tables())                                           # ไม่มีฟีดราคา → v1s เดิม + แจ้งเหตุ
+        self.assertEqual(d0["horizons"][0]["feature_set"], "v1s")
+        self.assertIn("ใช้โมเดลชุดเดิม", d0["note"])
 
 
 class StaleFeatureTest(unittest.TestCase):
@@ -156,7 +162,8 @@ class StaleFeatureTest(unittest.TestCase):
         mops = pd.DataFrame([["2026-11-06", "19:00", "2026-11-06", 110.0, -7.5, 160.0, -7.5]],
                             columns=["msg_date", "msg_time", "mops_date", "g95", "g95_chg", "diesel", "diesel_chg"])
         mops["msg_date"], mops["msg_time"] = close_at.strftime("%Y-%m-%d"), close_at.strftime("%H:%M")
-        return S.Tables(mops_close=mops).set_prices(_feed())
+        t0 = (close_at - pd.Timedelta(hours=2)).strftime("%Y-%m-%d %H:%M")               # ราคาดีเซลสด → ใช้ชุด v1sp
+        return S.Tables(mops_close=mops).set_prices(_prices([["A", "x", "B7", 40.00, t0, t0]]))
 
     def _run(self, asof, tables):
         with mock.patch("engine.feed_status", return_value={"alive": True, "newest": None}):
@@ -165,7 +172,7 @@ class StaleFeatureTest(unittest.TestCase):
     def test_stale_weekend_vs_fresh(self):
         sat = pd.Timestamp("2026-11-07 21:00")                      # เสาร์ : MOPS ปิดล่าสุดคือวันศุกร์ 19:00
         h = self._run(sat, self._tables(pd.Timestamp("2026-11-06 19:00")))["horizons"][0]
-        self.assertEqual(h["feature_set"], "v1s")
+        self.assertEqual(h["feature_set"], "v1sp")
         self.assertTrue(h["trial"])
         self.assertIn(h["old"]["tier"], M.OUTLOOK_TIERS)
         self.assertTrue(any("MOPS ปิดล่าสุดเป็นค่าเก่า" in r for r in h["reasons"]), h["reasons"])
