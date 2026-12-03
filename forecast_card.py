@@ -567,8 +567,14 @@ def retail_now_text(values: list, fuel: str) -> str:
     return f"ปตท. {float(best[ix['price']]):.2f} บาท/ลิตร (ตรวจล่าสุด {seen:%d/%m %H:%M})" if not pd.isna(seen) else f"ปตท. {float(best[ix['price']]):.2f} บาท/ลิตร"
 
 
+# การ์ดรอบ 21:30 ต้องออกหลังสัญญาณ 20:30 ครบ (รวมประกาศกองทุนที่มักออก ~19:18–21:14) — เจ้าของระบบพบ 3/12/2026 :
+#   cron 11:00 ของ GitHub เลื่อนไปรัน 19:33 น. 2/12 แล้วถูกนับเป็นรอบ 21:30 → ออกการ์ดก่อนสัญญาณ (โมเดลสัญญาณใช้ไม่ได้ ตกไปใช้วิธีเดิม)
+#   และรอบ 21:30 จริงถูกกันซ้ำด้วย card_id จึงไม่ได้คำนวณใหม่
+EARLIEST_2130 = "21:00"
+
+
 def pick_round(now: pd.Timestamp) -> str:
-    return "11:00" if now.hour < 16 else "21:30"
+    return "21:30" if now.strftime("%H:%M") >= EARLIEST_2130 else "11:00"
 
 
 def main(argv=None):
@@ -576,6 +582,9 @@ def main(argv=None):
     now = pd.Timestamp(datetime.now(ZoneInfo(TZ_NAME)).replace(tzinfo=None))
     dry = "--dry" in argv
     rnd = next((a for a in argv if a in ROUNDS), pick_round(now))
+    if rnd == "21:30" and pick_round(now) != "21:30" and "--force" not in argv:
+        print(f"[CARD] ขอรอบ 21:30 แต่ตอนนี้ {now:%H:%M} ยังก่อน {EARLIEST_2130} (สัญญาณ 20:30/ประกาศกองทุนอาจยังไม่ครบ) — รันเป็นรอบ 11:00 (เติมผลจริงเท่านั้น)")
+        rnd = "11:00"
     tok = get_token()
     mops, wti = mops_daily(sheets_get(tok, SHEET_ID, "Entry_MOPS!A1:F6000")), wti_daily(sheets_get(tok, SHEET_ID, "Entry_WTI!A1:H6000"))
     eppo_vals = sheets_get(tok, SHEET_ID, "Entry_Eppo!A1:S6000")

@@ -195,6 +195,8 @@ class MoveTo11(unittest.TestCase):
         self.assertEqual(fc.ROUNDS, ("11:00", "21:30"))
         self.assertEqual(fc.pick_round(pd.Timestamp("2026-11-12 11:03")), "11:00")
         self.assertEqual(fc.pick_round(pd.Timestamp("2026-11-12 21:40")), "21:30")
+        self.assertEqual(fc.pick_round(pd.Timestamp("2026-12-02 19:33")), "11:00")      # cron 11:00 ที่เลื่อนมาเย็น ต้องไม่ออกการ์ด 21:30 ก่อนสัญญาณ (3/12/2026)
+        self.assertEqual(fc.pick_round(pd.Timestamp("2026-12-02 21:00")), "21:30")
 
     def test_hindcast_detection(self):
         self.assertTrue(fc.is_hindcast({"asof": "2026-11-11 16:18", "filled_at": "2026-11-11 16:18"}))
