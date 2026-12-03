@@ -149,7 +149,8 @@ def _reason_lines_v1sp(fuel: str, f: dict, fx: dict, model_rise: dict, model_fal
     push = float((cr - cf)[n - 3:].sum())
     pend = fx.get("pend")
     pend = None if pend is None or (isinstance(pend, float) and np.isnan(pend)) else float(pend)
-    n_up, n_dn = int(fx.get("pend_up_n") or 0), int(fx.get("pend_dn_n") or 0)
+    cnt = lambda k: 0 if fx.get(k) is None or (isinstance(fx.get(k), float) and np.isnan(fx.get(k))) else int(fx.get(k))
+    n_up, n_dn = cnt("pend_up_n"), cnt("pend_dn_n")
     out = []
     if abs(push) >= 0.05 and (pend not in (None, 0.0) or n_up or n_dn):
         if pend is not None and abs(pend) >= 0.05:
