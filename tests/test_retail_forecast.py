@@ -114,7 +114,8 @@ class SignalShadowTest(unittest.TestCase):
     def _tables(self, day="2026-11-11"):
         import pandas as pd
         import signals as S
-        hu = pd.DataFrame([[day, "17:00", "A", "UP", "ALL"], [day, "17:30", "B", "UP", "ALL"]], columns=["msg_date", "msg_time", "provider", "direction", "scope"])
+        hu = pd.DataFrame([[day, "17:00", "A", "UP", "ALL", "", ""], [day, "17:30", "B", "UP", "ALL", "23:59", "GASOHOL:+0.60"]],
+                          columns=["msg_date", "msg_time", "provider", "direction", "scope", "stated_time", "rates"])
         mc = pd.DataFrame([[day, "20:05", day, 100, 3.0, 150, 4.0]], columns=["msg_date", "msg_time", "mops_date", "g95", "g95_chg", "diesel", "diesel_chg"])
         return S.Tables(headsup=hu, mops_close=mc)
 
@@ -186,7 +187,8 @@ class SignalShadowTest(unittest.TestCase):
         i = fc.RETAIL_COLUMNS.index("sig_p_down")
         self.assertEqual(fc.RETAIL_COLUMNS[i:i + 5], list(fc.SIG_KEYS))
         self.assertEqual(fc.RETAIL_COLUMNS[i + 5:], ["model", "old_p_down", "old_p_flat", "old_p_up", "old_call", "sig_reason",
-                                                     "prev_p_down", "prev_p_flat", "prev_p_up", "prev_call", "sig_version"])     # ต่อท้ายเท่านั้น ไม่ขยับคอลัมน์เดิม
+                                                     "prev_p_down", "prev_p_flat", "prev_p_up", "prev_call", "sig_version",
+                                                     "a2_p_up", "a2_call"])     # ต่อท้ายเท่านั้น ไม่ขยับคอลัมน์เดิม
 
     def test_shadow_logs_previous_model_in_parallel(self):
         import pandas as pd
@@ -198,6 +200,17 @@ class SignalShadowTest(unittest.TestCase):
         self.assertEqual(r["sig_version"], str(m["G95"]["to"]))
         r = fc.signal_shadow([row()], "21:30", pd.Timestamp("2026-11-11 21:35"), t, m, prev=None)[0]
         self.assertEqual(r["prev_call"], "")                                                  # ไม่มีรุ่นก่อน → เว้นว่าง
+
+    def test_shadow_logs_a2_for_g95_only(self):
+        import pandas as pd
+        import forecast_card as fc
+        m, t = self._model(), self._tables()
+        a2 = {"G95": {"up": {"w": [0.0] * 6, "b": 0.0, "mu": [0.0] * 6, "sd": [1.0] * 6}, "n": 200, "to": "2026-11-30"}}
+        row = lambda fuel: {"card_id": "c", "fuel": fuel, "target_day": "2026-11-12", "call": "นิ่ง"}
+        g, b = fc.signal_shadow([row("G95"), row("B7")], "21:30", pd.Timestamp("2026-11-11 21:35"), t, m, prev=None, a2=a2)
+        self.assertIn(g["a2_call"], ("ลง", "นิ่ง", "ขึ้น", "ไม่ชัด"))
+        self.assertGreater(g["a2_p_up"], 0.4)                                                 # w = 0 , b = 0 → 0.5 (ก่อนปรับรวมไม่เกิน 0.98)
+        self.assertEqual((b["a2_call"], b["a2_p_up"]), ("", ""))                              # ดีเซลไม่มี A2
 
     def test_fit_locked_zeroes_wrong_sign_weight(self):
         import numpy as np
