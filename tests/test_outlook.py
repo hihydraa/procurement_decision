@@ -269,3 +269,18 @@ class OutlookReasonsTest(unittest.TestCase):
         for h in d["horizons"]:
             self.assertTrue(h["reasons"])
             self.assertTrue(any("MOPS ปิดล่าสุด" in r for r in h["reasons"]))
+
+
+class CrudeRefreshTest(unittest.TestCase):
+    def test_on_time_run_refreshes_crude_of_early_row(self):
+        import log_outlook as LO
+        existing = [{"asof": "2026-12-03 19:11", "ref": "2026-12-03 20:30", "fuel": "B7", "hours": "48", "crude_tier": "DOWN",
+                     "crude_p_rise10": "0.1", "crude_p_fall10": "0.5"},
+                    {"asof": "2026-12-03 20:48", "ref": "2026-12-03 20:30", "fuel": "G95", "hours": "48", "crude_tier": "UP"}]
+        snap = [{"asof": "2026-12-03 20:48", "ref": "2026-12-03 20:30", "fuel": "B7", "hours": 48, "crude_tier": "DOWN_STRONG",
+                 "crude_p_rise10": 0.08, "crude_p_fall10": 0.7},
+                {"asof": "2026-12-03 20:48", "ref": "2026-12-03 20:30", "fuel": "G95", "hours": 48, "crude_tier": "DOWN"},
+                {"asof": "2026-12-03 19:30", "ref": "2026-12-03 20:30", "fuel": "B7", "hours": 48, "crude_tier": "UP"}]
+        upd = LO.crude_refresh(existing, snap)
+        self.assertEqual(upd, [(0, {"crude_tier": "DOWN_STRONG", "crude_p_rise10": 0.08, "crude_p_fall10": 0.7})])   # แถวตรงเวลาเดิมไม่แตะ ; รอบล่วงหน้าไม่ทับ
+        self.assertEqual(LO.col_letter(LO.COLUMNS.index("crude_tier")), "W")
