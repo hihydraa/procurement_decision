@@ -33,6 +33,39 @@ ON_TIME_LAG_H = 3      # "ตรงเวลา" = ออกภายใน 3 �
 MAX_LOG_LAG_H = 12     # ช้าเกินนี้ไม่บันทึก (ตรงกับ stale ของ decide_outlook)
 
 
+CRUDE_COLS = ["crude_tier", "crude_p_rise10", "crude_p_fall10"]
+
+
+def col_letter(i: int) -> str:
+    """index คอลัมน์ (0 = A) → ตัวอักษร (รองรับถึง ZZ)"""
+    return chr(65 + i) if i < 26 else chr(64 + i // 26) + chr(65 + i % 26)
+
+
+def crude_refresh(existing: list, snapshot: list) -> list:
+    """[(index แถวเดิม , {crude_*})] : แถว 48 ชม. ที่บันทึกจากรอบล่วงหน้า (asof < ref เช่นรอบประกาศกองทุน ~19:10) ให้รอบตรงเวลา (asof >= ref)
+    เขียนทับเฉพาะ crude_* — ตัวแปรน้ำมันดิบของเงาวัดถึง 20:00 น. (crude.py) รอบล่วงหน้าเห็นไม่ครบ ; คำทายหลักคงเดิม (รอบแรกของ ref ชนะ)"""
+    def k(v):
+        t = to_ts(v)
+        return str(v) if pd.isna(t) else t.strftime("%Y-%m-%d %H:%M")
+    idx = {(k(r.get("ref")), str(r.get("fuel")), str(r.get("hours"))): i for i, r in enumerate(existing)}
+    out = []
+    for s in snapshot:
+        if not s.get("crude_tier") or pd.Timestamp(s["asof"]) < pd.Timestamp(s["ref"]):
+            continue
+        i = idx.get((k(s["ref"]), str(s["fuel"]), str(s["hours"])))
+        if i is None:
+            continue
+        r = existing[i]
+        a = to_ts(r.get("asof"))
+        if pd.isna(a) or a >= to_ts(r.get("ref")):
+            continue
+        new = {c: s.get(c, "") for c in CRUDE_COLS}
+        if all(str(r.get(c, "")) == str(new[c]) for c in CRUDE_COLS):
+            continue
+        out.append((i, new))
+    return out
+
+
 def new_rows(existing: list, snapshot: list) -> list:
     """แถวใหม่ที่ยังไม่เคยบันทึก (คีย์ = ref + ชนิด + ขอบฟ้า ; ref = รอบ 20:30/15:30 ที่ใช้ประเมิน) — รอบแรกของ ref นั้นเท่านั้น
     ออกช้าหลัง ref ไม่เกิน MAX_LOG_LAG_H ก็บันทึก (ฟีเจอร์ใช้เฉพาะข้อมูลที่โพสต์ก่อน ref จึงไม่รั่วข้อมูลอนาคต) พร้อม lag_h"""
@@ -91,6 +124,15 @@ def main():
         sheets_append(tok, SHEET_ID, f"{tab}!A1:{LAST_COL}1", [[r.get(c, "") for c in COLUMNS] for r in add])
         rows += add
     print(f"[OUTLOOK] snapshot rows: +{len(add)} new")
+    upd = crude_refresh(rows, snapshot)
+    if upd:
+        wb = SheetBatch(tok, SHEET_ID)
+        a, b = col_letter(COLUMNS.index(CRUDE_COLS[0])), col_letter(COLUMNS.index(CRUDE_COLS[-1]))
+        for i, new in upd:
+            rows[i].update(new)
+            wb.update(f"{tab}!{a}{i + 2}:{b}{i + 2}", [[new[c] for c in CRUDE_COLS]])
+        wb.flush()
+        print(f"[OUTLOOK] เงาน้ำมันดิบ: อัปเดตจากรอบตรงเวลา {len(upd)} แถว")
 
     prices = pd.DataFrame(sheets_get(tok, SHEET_ID, f"{TABS['FEED_PRICES']}!A1:E200000"))
     if len(prices) <= 1:
