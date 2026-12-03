@@ -259,6 +259,53 @@ def fit_signal_model(tables, eppo: pd.DataFrame, fuel: str, last_signal_day: pd.
     return out
 
 
+# ---------- เงา A2 : G95 ฝั่งขึ้น + "MOPS ปิดแรง × ผู้ค้าประกาศขึ้น" (เจ้าของระบบ 3/12/2026 : บันทึกคู่ขนาน ไม่แสดงในไลน์) ----------
+# exp_retail_g95_up.py : ไม่ผ่านเกณฑ์ทั้งช่วง (แพ้ช่วง 2024–2025) แต่ปี 2026 ดีกว่าโมเดลที่ใช้ (AUC ขึ้น 0.676 → 0.702)
+# → เก็บผลจริงเดินหน้าใน RetailFcLog (a2_p_up / a2_call) ก่อนพิจารณาใช้จริง
+A2_MODEL_FILE = "retail_g95_a2_model.json"
+A2_FUELS = ("G95",)
+
+
+def a2_vector(tables, fuel: str, day: pd.Timestamp, fund_asof: pd.Timestamp = None) -> np.ndarray:
+    """ตัวแปร A2 ณ 20:30 ของวัน day : SIGNAL_FEATURES + rate_up + push (ตรงกับ exp_retail_g95_up.dataset)"""
+    import exp_headsup_rate as X
+    x = signal_vector(signal_features(tables, fuel, day, fund_asof))
+    rate = float(X.hu_features(tables, pd.Timestamp(day).normalize() + pd.Timedelta(hours=SIGNAL_HOUR), fuel)["rate_up"])
+    up_n, close = x[SIGNAL_FEATURES.index("up_n")], x[SIGNAL_FEATURES.index("close_last")]
+    return np.append(x, [rate, max(float(close), 0.0) * float(up_n > 0 or rate > 0)])
+
+
+def fit_a2(tables, eppo: pd.DataFrame, fuel: str, last_signal_day: pd.Timestamp) -> dict | None:
+    import model as M
+    g = eppo[eppo.fuel == fuel].drop_duplicates("day", keep="last").set_index("day").sort_index()
+    X, y, days = [], [], []
+    for day, r in g.iterrows():
+        nxt = day + pd.Timedelta(days=1)
+        if nxt not in g.index or day > last_signal_day:
+            continue
+        X.append(a2_vector(tables, fuel, day))
+        y.append(float(g.retail[nxt] - r.retail))
+        days.append(day)
+    if len(y) < 100:
+        return None
+    yu = (np.array(y) >= MOVE).astype(float)
+    return {"up": M.fit_logistic(np.vstack(X), yu), "n": len(y), "n_up": int(yu.sum()), "from": str(min(days).date()), "to": str(max(days).date())}
+
+
+def a2_forecast(model: dict, tables, fuel: str, target_day: pd.Timestamp, p_down: float, fund_asof: pd.Timestamp = None) -> dict | None:
+    """โอกาสขึ้นจาก A2 + โอกาสลงของโมเดลที่ใช้จริง → {p_up, call} ; ไม่มีโมเดล = None"""
+    import model as M
+    m = (model or {}).get(fuel)
+    if not m or p_down is None:
+        return None
+    eve = pd.Timestamp(target_day).normalize() - pd.Timedelta(days=1)
+    pu, pd_ = float(M.predict_proba(m["up"], a2_vector(tables, fuel, eve, fund_asof))[0]), float(p_down)
+    if pu + pd_ > 0.98:
+        pu = pu * 0.98 / (pu + pd_)
+        pd_ = 0.98 - pu
+    return {"p_up": pu, "call": decide({"ลง": pd_, "นิ่ง": 1.0 - pu - pd_, "ขึ้น": pu})}
+
+
 def fund_level(eppo: pd.DataFrame, fuel: str, eve: pd.Timestamp):
     """ระดับกองทุน (บาท/ลิตร) ของไฟล์ EPPO ล่าสุดที่วันที่ <= eve และไม่เก่ากว่า FUND_MAX_AGE_DAYS ; None ถ้าไม่มี"""
     if eppo is None or eppo.empty or "fund" not in eppo.columns:

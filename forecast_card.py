@@ -350,13 +350,15 @@ RETAIL_COLUMNS = ["card_id", "asof", "round", "fuel", "target_day", "retail_base
                   "sig_p_down", "sig_p_flat", "sig_p_up", "sig_call", "sig_note",       # sig_* = ผลของโมเดลสัญญาณ Jobber
                   "model", "old_p_down", "old_p_flat", "old_p_up", "old_call",
                   "sig_reason",
-                  "prev_p_down", "prev_p_flat", "prev_p_up", "prev_call", "sig_version"]  # prev_* = โมเดลสัญญาณรุ่นก่อน (คู่ขนาน) ; sig_version = ข้อมูลฝึกถึงวันใด
+                  "prev_p_down", "prev_p_flat", "prev_p_up", "prev_call", "sig_version",  # prev_* = โมเดลสัญญาณรุ่นก่อน (คู่ขนาน) ; sig_version = ข้อมูลฝึกถึงวันใด
+                  "a2_p_up", "a2_call"]                                  # a2_* = เงา A2 ของ G95 ฝั่งขึ้น (3/12/2026 ; retail_forecast.A2_MODEL_FILE)
 # sig_reason = เหตุผลสั้นจากสัญญาณคืนนั้น (แสดงในข้อความไลน์) ; model = SIG/OLD (คำทายหลักมาจากวิธีใด) ; old_* = วิธีเดิม เก็บไว้เทียบเมื่อ model = SIG
 R_OUT_FROM, R_OUT_TO = RETAIL_COLUMNS.index("outcome_dretail"), RETAIL_COLUMNS.index("filled_at")
 RETAIL_OUT_LAST = col_letter(R_OUT_TO)          # คอลัมน์สุดท้ายของช่วงผลจริง (R) — คงตำแหน่งเดิม คอลัมน์ sig_* ต่อท้าย
 RETAIL_LAST = col_letter(len(RETAIL_COLUMNS) - 1)
 SIG_KEYS = ("sig_p_down", "sig_p_flat", "sig_p_up", "sig_call", "sig_note")
 PREV_KEYS = ("prev_p_down", "prev_p_flat", "prev_p_up", "prev_call", "sig_version")
+A2_KEYS = ("a2_p_up", "a2_call")
 # เจ้าของระบบ 30/11/2026 : ใช้โมเดลปลีกที่ฝึกใหม่ (ทางเลือก B) "และเก็บผลเพื่อวิเคราะห์" → คำนวณรุ่นก่อนคู่ขนาน (ไม่แสดงในไลน์) เทียบได้ใน RetailFcLog
 SIGNAL_MODEL_PREV_FILE = "retail_signal_model_prev.json"
 # เจ้าของระบบอนุมัติ 16/11/2026 : ใช้โมเดลสัญญาณ Jobber เป็นคำทายหลักของราคาปลีก (ทั้งสองชนิด) แทนวิธีเดิม ยังติดป้ายทดลอง
@@ -419,7 +421,7 @@ def load_json_file(name: str):
         return None
 
 
-def signal_shadow(rows: list, rnd: str, now: pd.Timestamp, tables=None, model=None, eppo_d: pd.DataFrame = None, prev=False) -> list:
+def signal_shadow(rows: list, rnd: str, now: pd.Timestamp, tables=None, model=None, eppo_d: pd.DataFrame = None, prev=False, a2=False) -> list:
     """เติมคอลัมน์ sig_* ให้แถวพยากรณ์ปลีก (เฉพาะรอบ 21:30 ซึ่งสัญญาณของคืนนี้ออกครบแล้ว) ; ผิดพลาดใด ๆ = เว้นว่างพร้อมเหตุผล"""
     if not rows:
         return rows
@@ -438,8 +440,9 @@ def signal_shadow(rows: list, rnd: str, now: pd.Timestamp, tables=None, model=No
             note = f"โหลดโมเดล/ฟีดไม่สำเร็จ: {e}"[:120]
     if prev is False:
         prev = load_json_file(SIGNAL_MODEL_PREV_FILE)
+    a2 = load_json_file(RF.A2_MODEL_FILE) if a2 is False else a2
     for r in rows:
-        r.update({k: "" for k in SIG_KEYS + PREV_KEYS})
+        r.update({k: "" for k in SIG_KEYS + PREV_KEYS + A2_KEYS})
         r["sig_reason"] = ""
         if note:
             r["sig_note"] = note
@@ -463,6 +466,12 @@ def signal_shadow(rows: list, rnd: str, now: pd.Timestamp, tables=None, model=No
                 g = None
             if g:
                 r.update({"prev_p_down": round(g["p_down"], 3), "prev_p_flat": round(g["p_flat"], 3), "prev_p_up": round(g["p_up"], 3), "prev_call": g["call"]})
+            try:
+                h = RF.a2_forecast(a2, tables, r["fuel"], tgt, f["p_down"], fund_asof=now) if a2 and r["fuel"] in RF.A2_FUELS else None
+            except Exception:                                          # noqa: BLE001
+                h = None
+            if h:
+                r.update({"a2_p_up": round(h["p_up"], 3), "a2_call": h["call"]})
         elif not r["sig_note"]:
             r["sig_note"] = "ไม่มีโมเดลของชนิดนี้ หรือฟีดสัญญาณไม่สด"
     return rows
