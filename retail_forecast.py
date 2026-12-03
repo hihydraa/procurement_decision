@@ -306,6 +306,59 @@ def a2_forecast(model: dict, tables, fuel: str, target_day: pd.Timestamp, p_down
     return {"p_up": pu, "call": decide({"ลง": pd_, "นิ่ง": 1.0 - pu - pd_, "ขึ้น": pu})}
 
 
+# ---------- เงา A2F : A2 + ระดับกองทุน (F1) ฝึกเฉพาะปี 2026 (เจ้าของระบบ 3/12/2026 : "อ้างอิงช่วงหลังวิกฤตเป็นหลัก") ----------
+# ช่วง พ.ค.–ธ.ค. 2026 (ดูหลังเห็นผล ; วันขึ้นจริง 11 วัน) : AUC ขึ้น โมเดลที่ใช้ 0.69 → A2F 0.85 , Brier 0.0892 → 0.0697
+# เกณฑ์ใช้จริง (ตั้งไว้ล่วงหน้า 3/12/2026 ; วัดจากผลจริงเดินหน้าใน RetailFcLog ตั้งแต่ 4/12/2026) — เมื่อ G95 ขึ้นจริงครบ 8 วัน หรือครบ 2 เดือน (3/2/2027) :
+#   1) Brier ฝั่งขึ้นของ A2F ต่ำกว่าโมเดลที่ใช้ ; 2) วันที่ขึ้นจริงที่ a2f_call = "ขึ้น" มากกว่า call ของโมเดลที่ใช้ ;
+#   3) จำนวนครั้งที่ a2f_call = "ขึ้น" แต่ไม่ขึ้นจริง ไม่มากกว่าของโมเดลที่ใช้ — ผ่านทุกข้อ → เสนอเจ้าของระบบให้เป็นตัวหลักของ G95 ฝั่งขึ้น
+#   วัดเกณฑ์เดียวกันกับ a2f_call25 (เกณฑ์ทายขึ้น 25% ไม่สนกฎ FLAT_P ; exp_retail_up_threshold.py) แยกกัน — ข้อ 3 ของ call25 ยอมให้มากกว่าได้ไม่เกิน 3 ครั้งต่อ 100 วัน
+A2F_UP_T, A2F_GAP = 0.25, 0.15
+A2F_KEY = "G95_A2F"
+A2F_TRAIN_FROM = "2026-01-01"
+A2F_CLIP = (-30.0, 30.0)
+
+
+def a2f_vector(tables, fuel: str, day: pd.Timestamp, fund_lvl, fill: float, fund_asof: pd.Timestamp = None) -> np.ndarray:
+    lvl = fill if fund_lvl is None or (isinstance(fund_lvl, float) and np.isnan(fund_lvl)) else float(fund_lvl)
+    return np.append(a2_vector(tables, fuel, day, fund_asof), min(max(lvl, A2F_CLIP[0]), A2F_CLIP[1]))
+
+
+def fit_a2f(tables, eppo: pd.DataFrame, fuel: str, last_signal_day: pd.Timestamp) -> dict | None:
+    import model as M
+    g = eppo[eppo.fuel == fuel].drop_duplicates("day", keep="last").set_index("day").sort_index()
+    g = g[g.index >= pd.Timestamp(A2F_TRAIN_FROM)]
+    fill = float(g.fund.median())
+    X, y, days = [], [], []
+    for day, r in g.iterrows():
+        nxt = day + pd.Timedelta(days=1)
+        if nxt not in g.index or day > last_signal_day:
+            continue
+        X.append(a2f_vector(tables, fuel, day, r.fund if pd.notna(r.fund) else None, fill))
+        y.append(float(g.retail[nxt] - r.retail))
+        days.append(day)
+    if len(y) < 60:
+        return None
+    yu = (np.array(y) >= MOVE).astype(float)
+    return {"up": M.fit_logistic(np.vstack(X), yu), "fund_fill": fill, "n": len(y), "n_up": int(yu.sum()),
+            "from": str(min(days).date()), "to": str(max(days).date())}
+
+
+def a2f_forecast(model: dict, tables, fuel: str, target_day: pd.Timestamp, p_down: float, eppo: pd.DataFrame = None,
+                 fund_asof: pd.Timestamp = None) -> dict | None:
+    import model as M
+    m = (model or {}).get(A2F_KEY) if fuel == "G95" else None
+    if not m or p_down is None:
+        return None
+    eve = pd.Timestamp(target_day).normalize() - pd.Timedelta(days=1)
+    x = a2f_vector(tables, fuel, eve, fund_level(eppo, fuel, eve), m["fund_fill"], fund_asof)
+    pu, pd_ = float(M.predict_proba(m["up"], x)[0]), float(p_down)
+    if pu + pd_ > 0.98:
+        pu = pu * 0.98 / (pu + pd_)
+        pd_ = 0.98 - pu
+    call = decide({"ลง": pd_, "นิ่ง": 1.0 - pu - pd_, "ขึ้น": pu})
+    return {"p_up": pu, "call": call, "call25": "ขึ้น" if pu >= A2F_UP_T and pu - pd_ >= A2F_GAP else call}
+
+
 def fund_level(eppo: pd.DataFrame, fuel: str, eve: pd.Timestamp):
     """ระดับกองทุน (บาท/ลิตร) ของไฟล์ EPPO ล่าสุดที่วันที่ <= eve และไม่เก่ากว่า FUND_MAX_AGE_DAYS ; None ถ้าไม่มี"""
     if eppo is None or eppo.empty or "fund" not in eppo.columns:

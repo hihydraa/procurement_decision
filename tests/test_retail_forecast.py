@@ -188,7 +188,7 @@ class SignalShadowTest(unittest.TestCase):
         self.assertEqual(fc.RETAIL_COLUMNS[i:i + 5], list(fc.SIG_KEYS))
         self.assertEqual(fc.RETAIL_COLUMNS[i + 5:], ["model", "old_p_down", "old_p_flat", "old_p_up", "old_call", "sig_reason",
                                                      "prev_p_down", "prev_p_flat", "prev_p_up", "prev_call", "sig_version",
-                                                     "a2_p_up", "a2_call"])     # ต่อท้ายเท่านั้น ไม่ขยับคอลัมน์เดิม
+                                                     "a2_p_up", "a2_call", "a2f_p_up", "a2f_call", "a2f_call25"])     # ต่อท้ายเท่านั้น ไม่ขยับคอลัมน์เดิม
 
     def test_shadow_logs_previous_model_in_parallel(self):
         import pandas as pd
@@ -211,6 +211,11 @@ class SignalShadowTest(unittest.TestCase):
         self.assertIn(g["a2_call"], ("ลง", "นิ่ง", "ขึ้น", "ไม่ชัด"))
         self.assertGreater(g["a2_p_up"], 0.4)                                                 # w = 0 , b = 0 → 0.5 (ก่อนปรับรวมไม่เกิน 0.98)
         self.assertEqual((b["a2_call"], b["a2_p_up"]), ("", ""))                              # ดีเซลไม่มี A2
+        a2["G95_A2F"] = {"up": {"w": [0.0] * 7, "b": 0.0, "mu": [0.0] * 7, "sd": [1.0] * 7}, "fund_fill": 2.0, "n": 200, "to": "2026-11-30"}
+        g, b = fc.signal_shadow([row("G95"), row("B7")], "21:30", pd.Timestamp("2026-11-11 21:35"), t, m, prev=None, a2=a2)
+        self.assertIn(g["a2f_call"], ("ลง", "นิ่ง", "ขึ้น", "ไม่ชัด"))                       # ไม่มีไฟล์ EPPO → ใช้ fund_fill
+        self.assertEqual(b["a2f_call"], "")
+        self.assertEqual(g["a2f_call25"], "ขึ้น" if g["a2f_p_up"] >= 0.25 and g["a2f_p_up"] - g["sig_p_down"] >= 0.15 else g["a2f_call"])
 
     def test_fit_locked_zeroes_wrong_sign_weight(self):
         import numpy as np
