@@ -933,6 +933,14 @@ def _old_cols(h: dict, clean) -> dict:
     return {"old_tier": o["tier"], "old_p_rise10": clean(o["p"]["r10"]), "old_p_fall10": clean(o["p"]["f10"])}
 
 
+def _crude_cols(h: dict, clean) -> dict:
+    """เงา 48 ชม. + น้ำมันดิบ (crude.py) สำหรับ OutlookLog crude_*"""
+    c = h.get("crude")
+    if not c:
+        return {}
+    return {"crude_tier": c["tier"], "crude_p_rise10": clean(c["p"]["r10"]), "crude_p_fall10": clean(c["p"]["f10"])}
+
+
 def write_outlook_files(outlook: dict, version: str = "", snap_path: str = "outlook_snapshot.json", pub_path: str = "outlook.json",
                         extras: dict = None) -> None:
     """snapshot ให้ log_outlook.py บันทึกลง OutlookLog ; outlook.json = ข้อความ + ระดับ (ไม่มีข้อมูลดิบ) ให้ส่งต่อเข้าไลน์/หน้าอื่น"""
@@ -943,7 +951,7 @@ def write_outlook_files(outlook: dict, version: str = "", snap_path: str = "outl
             snap.append({"asof": d["asof"].strftime("%Y-%m-%d %H:%M"), "ref": d["ref"].strftime("%Y-%m-%d %H:%M"), "fuel": d["fuel"],
                          "hours": h["hours"], "tier": h["tier"], "p_rise10": clean(h["p"]["r10"]), "p_fall10": clean(h["p"]["f10"]),
                          "p_rise40": clean(h["p"]["r40"]), "p_fall40": clean(h["p"]["f40"]), "grade": h["grade"], "model_version": version,
-                         **_old_cols(h, clean), "fund_late": int(bool(d.get("fund_late")))})
+                         **_old_cols(h, clean), **_crude_cols(h, clean), "fund_late": int(bool(d.get("fund_late")))})
         for pf in d.get("profile") or []:              # ช่วงเวลาของวันพรุ่งนี้ : บันทึกลง OutlookLog (hours 16/20) เพื่อวัดผลจริง ไม่ขึ้นหน้าเว็บ
             snap.append({"asof": d["asof"].strftime("%Y-%m-%d %H:%M"), "ref": d["ref"].strftime("%Y-%m-%d %H:%M"), "fuel": d["fuel"],
                          "hours": pf["hours"], "tier": pf["call"] or "UNCLEAR", "p_rise10": clean(pf["p_up"]), "p_fall10": clean(pf["p_down"]),

@@ -505,6 +505,16 @@ def decide_outlook(fuel_key: str, asof: pd.Timestamp, tables: S.Tables, params, 
                 old = {"p": po, "tier": M.classify_outlook(po["r10"], po["f10"], po["r40"], po["f40"])}
         p = {k: float(M.predict_proba(mm[k], xx)[0]) for k in ("r10", "f10", "r40", "f40")}
         tier = M.classify_outlook(p["r10"], p["f10"], p["r40"], p["f40"])
+        crude_sh = None
+        if hz == 48 and code == "E":                               # เงา 48 ชม. + น้ำมันดิบ (เจ้าของระบบ 3/12/2026) — ผิดพลาดใด ๆ ไม่กระทบคำทายหลัก
+            try:
+                import crude as CR
+                kind = CR.KEYS.get(fuel, ("", ""))[1]          # เงาใช้ชุดตัวแปรของการทดลอง (ดีเซล v1s , G95 v2) ไม่ใช่ชุดของโมเดล 48 ชม. ที่ใช้ (v1)
+                xs = (M.vectorize_stale(f) if kind == "v1s" else
+                      M.vectorize_v2(S.build_features_v2(ref, tables, fuel, hz, fund_asof)) if kind == "v2" and tables.has_prices(fuel, ref) else None)
+                crude_sh = CR.shadow(CR.load_model(), fuel, xs, ref) if xs is not None else None
+            except Exception as e:                                 # noqa: BLE001
+                print(f"[CRUDE] เงา 48 ชม. ไม่สำเร็จ: {e}")
         ev = _outlook_evidence(summary, key, tier)
         until = ref + pd.Timedelta(hours=hz)
         reasons = (_reason_lines_v2(fuel, fx, mm["r10"], mm["f10"]) if fset == "v2"
@@ -518,7 +528,7 @@ def decide_outlook(fuel_key: str, asof: pd.Timestamp, tables: S.Tables, params, 
                 age = f.get("close_age_h")
                 reasons.append("MOPS ปิดล่าสุดเป็นค่าเก่า" + (f" ({age:.0f} ชม.)" if age is not None and not np.isnan(age) else "")
                                + " — โมเดลลดน้ำหนัก MOPS")
-        out["horizons"].append({"reasons": reasons, "feature_set": fset, "trial": trial, "old": old,
+        out["horizons"].append({"reasons": reasons, "feature_set": fset, "trial": trial, "old": old, "crude": crude_sh,
             "hours": hz, "tier": tier, "label": M.OUTLOOK_TIERS[tier], "headline": f"{OUTLOOK_HEADLINE[tier]} ภายใน {hz} ชม.",
             "size": OUTLOOK_SIZE.get(tier), "until": until, "p": p, "grade": (ev or {}).get("grade", "ต่ำ"), "evidence": ev,
             "base_up": ((summary or {}).get("outlook_results", {}).get(key) or {}).get("base_up10"),
