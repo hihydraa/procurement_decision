@@ -1660,14 +1660,24 @@ def main():
         for fuel in ("B7", "G95"):                         # ราคาล่าสุดต่อ (ผู้ค้า|คลัง) ณ asof : ใช้ประมาณราคาต่ำสุดตลาดหลังการปรับที่ประกาศ
             kp = tables.known(fuel)
             prices_now[fuel] = kp.latest(kp.snapshot(asof), asof).to_dict() if not kp.empty else {}
-        line_outlook.write_input(outlook, asof, headsup=tables.headsup, fund=tables.fund, dispatch=disp_inp, prices_now=prices_now)
+        ctx = None
+        try:                                               # ข้อมูลตลาดประกอบในการ์ด forecast (เจ้าของระบบ 3/12/2026) — ล้มเหลว = การ์ดไม่มีส่วนนี้
+            import market_context as MC
+            try:
+                crudelog = load_sheet_by_name("Entry_Crude")
+            except Exception:
+                crudelog = None
+            ctx = MC.build(tables, asof, df_eppo, MC.crude_daily_live(), crudelog)
+        except Exception as e:
+            print(f"[CONTEXT] สร้างข้อมูลประกอบไม่สำเร็จ: {e}")
+        line_outlook.write_input(outlook, asof, headsup=tables.headsup, fund=tables.fund, dispatch=disp_inp, prices_now=prices_now, context=ctx)
         # ข้อความสำหรับตอบเมื่อพิมพ์ "forecast" ในแชทส่วนตัว (Worker อ่านจาก outlook.json ช่อง line_text) — มีพยากรณ์ราคาขายปลีกต่อท้าย
         pub = json.loads(open("outlook.json", encoding="utf-8").read())
-        pub["line_text"] = line_outlook.build_message(line_outlook.make_input(outlook, asof, tables.headsup, dispatch=disp_inp, prices_now=prices_now), outlook_log, on_demand=True,
+        pub["line_text"] = line_outlook.build_message(line_outlook.make_input(outlook, asof, tables.headsup, dispatch=disp_inp, prices_now=prices_now, context=ctx), outlook_log, on_demand=True,
                                                       retail=PS.prep_retail(retail_raw))[0]
         try:                                               # การ์ด Flex ของคำสั่ง forecast (ล้มเหลว = Worker ใช้ line_text แทน)
             import line_flex
-            flex = line_flex.build_flex(line_outlook.make_input(outlook, asof, tables.headsup, dispatch=disp_inp, prices_now=prices_now), outlook_log, PS.prep_retail(retail_raw), on_demand=True)
+            flex = line_flex.build_flex(line_outlook.make_input(outlook, asof, tables.headsup, dispatch=disp_inp, prices_now=prices_now, context=ctx), outlook_log, PS.prep_retail(retail_raw), on_demand=True)
             if flex:
                 pub["line_flex"] = flex
         except Exception as e:
