@@ -50,6 +50,17 @@ CLIPS_V2 = {"pend": (-3.0, 3.0), "pend_up_n": (0, 8), "pend_dn_n": (0, 8), "mom1
             "close_5": (-25.0, 25.0), "close_10": (-40.0, 40.0), "mom5": (-6.0, 6.0), "mom10": (-8.0, 8.0), "disp": (0.0, 3.0)}
 
 
+def vectorize_stale_pend(f: dict) -> np.ndarray:
+    """ชุด v1sp : v1s + ราคาที่ผู้ค้าประกาศล่วงหน้า (pend , pend_up_n , pend_dn_n ตัดเหมือน v2) — exp_b7_pend.py ; ต้องใช้ฟีเจอร์จาก build_features_v2"""
+    def val(k):
+        v = f.get(k)
+        if v is None or (isinstance(v, float) and np.isnan(v)):
+            return 0.0
+        lo, hi = CLIPS_V2[k]
+        return float(min(max(float(v), lo), hi))
+    return np.concatenate([vectorize_stale(f), [val("pend"), val("pend_up_n"), val("pend_dn_n")]])
+
+
 def vectorize_v2(f: dict) -> np.ndarray:
     def val(k):
         v = f.get(k)
@@ -175,6 +186,9 @@ OUTLOOK_V2_KEYS = ("G95_H24",)
 # ชุดฟีเจอร์ v1s = ชุดเดิม 8 ตัว + stale (MOPS ปิดล่าสุดเก่ากว่า STALE_CLOSE_H ชม. ณ เวลาตัดสินใจ : เสาร์–อาทิตย์/วันหยุดสิงคโปร์) + close_last × stale
 # ผล exp_weekend.py (17/11/2026) : B7_H24 วันค้างผิดทิศ 20% เทียบวันสด 8% ; v1s AUC 0.760 → 0.793 ; เจ้าของระบบอนุมัติ 17/11/2026 (ติดป้าย "ทดลอง" + บันทึกโมเดลเดิมคู่ขนาน)
 OUTLOOK_STALE_KEYS = ("B7_H24",)
+# ชุด v1sp = v1s + ราคาประกาศล่วงหน้า : exp_b7_pend.py (3/12/2026 ; หลังแก้ pend PR #111) B7_H24 AUC 0.802 → 0.820 , ถูก 69% → 72% ,
+# ผิดทิศ 11% → 9% ; เจ้าของระบบอนุมัติ 3/12/2026 — โมเดล v1s เดิมทายคู่ขนาน (OutlookLog old_*) ; มีก่อน OUTLOOK_STALE_KEYS
+OUTLOOK_STALE_PEND_KEYS = ("B7_H24",)
 STALE_CLOSE_H = 12.0      # ใช้กับรอบ 20:30 เท่านั้น (วันปกติ MOPS ปิดออก ~18:00–19:30 → อายุ 1–2 ชม.)
 OUTLOOK_SMALL, OUTLOOK_BIG = 0.10, 0.40   # บาท/ลิตร: ขยับ >= SMALL นับเป็นขึ้น/ลง ; >= BIG นับเป็น "แรง"
 OUTLOOK_MIN_P = 0.50               # โอกาสขั้นต่ำที่จะทายว่าขึ้น/ลง (ต่ำกว่านี้ = ยังไม่ชัดเจน ไม่ฝืนทาย)

@@ -249,12 +249,16 @@ def fit_outlook_into(book, tables, params, summary):
         if True:
             key = f"{fuel}_{tag}H{hz}"
             v2 = key in M.OUTLOOK_V2_KEYS and not tables.known(fuel).empty           # ชุด v2 ต้องมีตารางราคาพร้อมเวลาโพสต์
-            v1s = key in M.OUTLOOK_STALE_KEYS and not v2
-            df = build_outlook_dataset(book, tables, fuel, hz, ref_hour, v2=v2)
+            v1sp = key in M.OUTLOOK_STALE_PEND_KEYS and not v2 and not tables.known(fuel).empty
+            v1s = key in M.OUTLOOK_STALE_KEYS and not v2 and not v1sp
+            df = build_outlook_dataset(book, tables, fuel, hz, ref_hour, v2=(v2 or v1sp))
             recs = df.to_dict("records")
             X1 = np.vstack([M.vectorize(r) for r in recs])
-            X = np.vstack([M.vectorize_v2(r) for r in recs]) if v2 else np.vstack([M.vectorize_stale(r) for r in recs]) if v1s else X1
-            fset = "v2" if v2 else "v1s" if v1s else None
+            X = (np.vstack([M.vectorize_v2(r) for r in recs]) if v2 else np.vstack([M.vectorize_stale_pend(r) for r in recs]) if v1sp
+                 else np.vstack([M.vectorize_stale(r) for r in recs]) if v1s else X1)
+            fset = "v2" if v2 else "v1sp" if v1sp else "v1s" if v1s else None
+            if v1sp:                                     # โมเดลคู่ขนาน (models_v1) ของชุด v1sp = ชุด v1s ที่ใช้ก่อนหน้า
+                X1 = np.vstack([M.vectorize_stale(r) for r in recs])
             y = df.y.to_numpy()
             tg = {"r10": (y >= M.OUTLOOK_SMALL), "f10": (y <= -M.OUTLOOK_SMALL), "r40": (y >= M.OUTLOOK_BIG), "f40": (y <= -M.OUTLOOK_BIG)}
             tg = {k: v.astype(float) for k, v in tg.items()}
