@@ -140,6 +140,32 @@ def _reason_lines_v2(fuel: str, f: dict, model_rise: dict, model_fall: dict) -> 
     return out[:5]
 
 
+def _reason_lines_v1sp(fuel: str, f: dict, fx: dict, model_rise: dict, model_fall: dict) -> list:
+    """เหตุผลของชุด v1sp : ราคาที่ผู้ค้าประกาศล่วงหน้า (ถ้ามีแรงดัน) + เหตุผลชุดเดิม (v1s)"""
+    x = M.vectorize_stale_pend(fx)
+    n = len(x)
+    cr = np.array(model_rise["w"]) * ((x - np.array(model_rise["mu"])) / np.array(model_rise["sd"]))
+    cf = np.array(model_fall["w"]) * ((x - np.array(model_fall["mu"])) / np.array(model_fall["sd"]))
+    push = float((cr - cf)[n - 3:].sum())
+    pend = fx.get("pend")
+    pend = None if pend is None or (isinstance(pend, float) and np.isnan(pend)) else float(pend)
+    n_up, n_dn = int(fx.get("pend_up_n") or 0), int(fx.get("pend_dn_n") or 0)
+    out = []
+    if abs(push) >= 0.05 and (pend not in (None, 0.0) or n_up or n_dn):
+        if pend is not None and abs(pend) >= 0.05:
+            text = f"ผู้ค้าประกาศราคาล่วงหน้าแล้ว: ราคาต่ำสุดของตลาดจะ{'ขึ้น' if pend > 0 else 'ลง'} {abs(pend):.2f} บาท/ลิตร"
+            expect = pend
+        else:
+            text = f"มีผู้ค้าประกาศราคาล่วงหน้าแล้ว (ขึ้น {n_up} / ลง {n_dn} คลัง) แต่ราคาต่ำสุดของตลาดยังไม่เปลี่ยน"
+            expect = None
+        if expect is None or (expect > 0) == (push > 0):
+            out.append(f"{text} → {'เสี่ยงราคาขึ้น' if push > 0 else 'โน้มราคาลง'}")
+    k = len(M.vectorize_stale(f))
+    base = _reason_lines(fuel, f, {kk: (v[:k] if isinstance(v, list) else v) for kk, v in model_rise.items()},
+                         {kk: (v[:k] if isinstance(v, list) else v) for kk, v in model_fall.items()})
+    return (out + base)[:5]
+
+
 def _evidence(summary, key: str, action: str, group: str = "results"):
     """สถิติย้อนหลังของคำแนะนำชนิดนี้ในช่วงทดสอบที่ไม่เคยใช้จูนเกณฑ์"""
     try:
@@ -497,6 +523,19 @@ def decide_outlook(fuel_key: str, asof: pd.Timestamp, tables: S.Tables, params, 
             else:
                 continue
         old = None
+        if (cfg.get("feature_set") or {}).get(key) == "v1sp":           # v1s + ราคาประกาศล่วงหน้า (เจ้าของระบบอนุมัติ 3/12/2026)
+            m1 = (cfg.get("models_v1") or {}).get(key)                    # โมเดล v1s เดิม : ทายคู่ขนาน (old_*) / ใช้แทนเมื่อฟีดราคาไม่พร้อม
+            if tables.has_prices(fuel, ref):
+                fx = S.build_features_v2(ref, tables, fuel, hz, fund_asof)
+                xx, fset = M.vectorize_stale_pend(fx), "v1sp"
+                if m1:
+                    po = {k: float(M.predict_proba(m1[k], M.vectorize_stale(f))[0]) for k in ("r10", "f10", "r40", "f40")}
+                    old = {"p": po, "tier": M.classify_outlook(po["r10"], po["f10"], po["r40"], po["f40"])}
+            elif m1:
+                mm, xx, fset = m1, M.vectorize_stale(f), "v1s"
+                out["note"] = "ฟีดราคา Jobber ไม่พร้อม — ใช้โมเดลชุดเดิม (ไม่มีข้อมูลราคาที่ประกาศล่วงหน้า)"
+            else:
+                continue
         if (cfg.get("feature_set") or {}).get(key) == "v1s":
             xx, fset = M.vectorize_stale(f), "v1s"
             m1 = (cfg.get("models_v1") or {}).get(key)
@@ -518,12 +557,13 @@ def decide_outlook(fuel_key: str, asof: pd.Timestamp, tables: S.Tables, params, 
         ev = _outlook_evidence(summary, key, tier)
         until = ref + pd.Timedelta(hours=hz)
         reasons = (_reason_lines_v2(fuel, fx, mm["r10"], mm["f10"]) if fset == "v2"
+                   else _reason_lines_v1sp(fuel, f, fx, mm["r10"], mm["f10"]) if fset == "v1sp"
                    else _reason_lines(fuel, f, mm["r10"], mm["f10"]))        # ปัจจัยจริงที่ดันทิศทางของโมเดลนี้ (เรียงตามแรง)
         if f["trend"] is None or (isinstance(f["trend"], float) and np.isnan(f["trend"])):
             reasons.append("ยังไม่มี Trend Mops ของวันนี้ — ความมั่นใจต่ำกว่าปกติ")
         trial = None
-        if fset == "v1s":
-            trial = "รุ่นทดลอง: ลดน้ำหนัก MOPS ที่ค้างช่วงวันหยุด"
+        if fset in ("v1s", "v1sp"):
+            trial = "รุ่นทดลอง: ลดน้ำหนัก MOPS ที่ค้างช่วงวันหยุด" + (" + ใช้ราคาที่ผู้ค้าประกาศล่วงหน้า" if fset == "v1sp" else "")
             if M.close_stale(f):
                 age = f.get("close_age_h")
                 reasons.append("MOPS ปิดล่าสุดเป็นค่าเก่า" + (f" ({age:.0f} ชม.)" if age is not None and not np.isnan(age) else "")
