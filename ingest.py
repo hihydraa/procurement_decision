@@ -472,12 +472,14 @@ def ingest_feeds(tok):
     F_COLS = ["msg_date", "msg_time", "issue_no", "effective_date", "diesel_old", "diesel_new", "benzene_old", "benzene_new"]
     M_COLS = ["msg_date", "msg_time", "mops_date", "g95", "g95_chg", "diesel", "diesel_chg"]
     P_COLS = ["provider", "warehouse", "fuel", "price", "effective", "posted"]
+    C_COLS = ["msg_date", "msg_time", "mops_date", "nymex", "nymex_chg", "brent", "brent_chg"]
     plan = [
         (TABS["FEED_INTRADAY"], I_COLS, lambda: _feed_rows(tok, "IntradayMops", I_COLS, {"msg_date": cell_date, "msg_time": cell_time})),
         (TABS["FEED_HEADSUP"], H_COLS, lambda: _feed_rows(tok, "HeadsUp", H_COLS, {"msg_date": cell_date, "msg_time": cell_time, "stated_time": cell_time})),
         (TABS["FEED_FUND_NOTICE"], F_COLS, lambda: _feed_rows(tok, "FundNotice", F_COLS, {"msg_date": cell_date, "msg_time": cell_time, "effective_date": cell_date})),
         (TABS["FEED_MOPS_CLOSE"], M_COLS, lambda: _mops_close_feed(tok)),
         (TABS["FEED_PRICES"], P_COLS, lambda: _prices_feed(tok)),
+        (TABS["FEED_CRUDE"], C_COLS, lambda: _feed_rows(tok, "CrudeLog", C_COLS, {"msg_date": cell_date, "msg_time": cell_time, "mops_date": cell_date})),
     ]
     failed = []
     for title, cols, build in plan:

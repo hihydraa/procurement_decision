@@ -149,12 +149,23 @@ def jobber_bubble(inp: dict, bad: dict, on_demand: bool):
             why = [f"ชี้ขึ้น: {u}" for u in ups] + [f"ชี้ลง: {d}" for d in downs]     # ฝั่งใดไม่มีเหตุผล = ข้าม (เดิม ups[0] ล้มเมื่อว่าง)
         else:
             why = L._reasons(h["reasons"], L.UP_MARK if tone == "up" else L.DOWN_MARK, 2)
-        rows += [txt("• " + w, "xxs", C["sub"], margin="sm") for w in why]
+        if why:
+            rows.append(txt("เหตุผลจากโมเดล", "xxs", C["ink"], bold=True, margin="sm"))
+        rows += [txt("• " + w, "xxs", C["sub"]) for w in why]
         if tone != "flat" and h.get("n") and h.get("right10") is not None:
             rows.append(txt(f"ย้อนหลังระบบบอกแบบนี้ {int(h['n'])} ครั้ง: ถูก {h['right10']:.0%} · ผิดทิศ {h['wrong10']:.0%}", "xxs", C["ink"], margin="sm"))
+        ctx = ((inp.get("context") or {}).get(fuel) or {}).get("jobber") or []
+        if ctx:                                                   # ข้อมูลตลาดประกอบ (market_context ; เจ้าของระบบ 3/12/2026)
+            rows.append(txt("📊 ข้อมูลตลาด", "xxs", C["ink"], bold=True, margin="sm"))
+            rows += [txt("• " + c, "xxs", C["sub"]) for c in ctx]
         body.append(tone_box(tone, rows, margin))
     sub = (f"ข้อมูล {ref:%H:%M} น. {ref:%d/%m} · ใช้ได้ถึง {ref:%H:%M} น. {ref + pd.Timedelta(days=1):%d/%m}" if ref is not None
            else ("ตอนนี้" if on_demand else f"คืนนี้ ({pd.Timestamp(inp['asof']):%d/%m})") + " ไม่มีคำทาย")
+    shared = (inp.get("context") or {}).get("shared") or []
+    if shared:
+        body.append(txt("🛢 น้ำมันดิบ: " + " ".join(shared), "xxs", C["sub"], margin="md"))
+    if shared or any(((inp.get("context") or {}).get(f) or {}).get("jobber") for f, _ in L.FUELS):
+        body.append(txt("ข้อมูลตลาด = ข้อมูลประกอบให้จัดซื้อ ไม่ใช่ปัจจัยของโมเดลทุกตัว (WTI/Brent ไม่อยู่ในโมเดล 24 ชม.)", "xxs", C["sub"], margin="sm"))
     if ref is not None and ref.strftime("%H:%M") != "20:30":
         body.append(txt("รอบบ่าย: มีผลจริงเพียงไม่กี่วัน เชื่อถือได้น้อยกว่ารอบ 20:30", "xxs", C["up"], margin="md"))
     if ref is not None and L.early_note(inp, ref):
@@ -162,7 +173,7 @@ def jobber_bubble(inp: dict, bad: dict, on_demand: bool):
     return bubble("jobber", "🏭 ราคาหน้าคลัง (Jobber) · 24 ชม.", sub, body)
 
 
-def retail_bubble(retail: pd.DataFrame, asof: pd.Timestamp):
+def retail_bubble(retail: pd.DataFrame, asof: pd.Timestamp, context: dict = None):
     import procurement_summary as PS
     import retail_forecast as RF
     if retail is None or retail.empty:
@@ -197,6 +208,10 @@ def retail_bubble(retail: pd.DataFrame, asof: pd.Timestamp):
             hit = str(r.get("outcome_cls") or "").strip()
             mark = "" if call not in L.RETAIL_CALL else " ✅" if hit == call else " ❌"
             rows.append(txt(f"• ผลจริง: {'ไม่ปรับ' if abs(d) < 0.005 else f'ปรับ {d:+.2f} บาท/ลิตร'}{mark}", "xxs", C["ink"]))
+        ctx = ((context or {}).get(fuel) or {}).get("retail") or []
+        if ctx:                                                   # ค่าการตลาด/กองทุน (market_context ; ข้อมูลประกอบ)
+            rows.append(txt("📊 ข้อมูลตลาด", "xxs", C["ink"], bold=True, margin="sm"))
+            rows += [txt("• " + c, "xxs", C["sub"]) for c in ctx]
         body.append(tone_box(tone, rows, margin))
     tgt = max(tgts) if tgts else None
     when = "รอพยากรณ์ของวันถัดไป" if tgt is None else f"วันนี้ ({tgt:%d/%m})" if tgt == today else f"พรุ่งนี้ ({tgt:%d/%m})" if tgt == today + pd.Timedelta(days=1) else f"วันที่ {tgt:%d/%m}"
@@ -262,6 +277,6 @@ def build_flex(inp: dict, log: pd.DataFrame, retail: pd.DataFrame = None, on_dem
     adv = advice_bubble(inp, ok)
     # อ่านวันถัดไป : แผนส่งรถของวันนี้ขึ้นก่อน แล้วตามด้วยคำแนะนำของคืนก่อน (เจ้าของระบบ 1/12/2026 : เดิมแผนส่งรถถูกซ่อนเมื่อมีคำแนะนำ)
     head = [adv] if adv and not L.advice_stale(inp, ok) else [dispatch_bubble(inp), adv]
-    bubbles = [b for b in (*head, jobber_bubble(inp, bad, on_demand), retail_bubble(retail, asof), perf_bubble(log)) if b]
+    bubbles = [b for b in (*head, jobber_bubble(inp, bad, on_demand), retail_bubble(retail, asof, inp.get("context")), perf_bubble(log)) if b]
     out = {"altText": alt_text(inp, bad), "contents": {"type": "carousel", "contents": bubbles}}
     return out if len(json.dumps(out, ensure_ascii=False).encode("utf-8")) <= MAX_BYTES else None

@@ -39,6 +39,7 @@ TABS = {
     "FEED_HEADSUP": "Entry_HeadsUp",
     "FEED_FUND_NOTICE": "Entry_FundNotice",
     "FEED_MOPS_CLOSE": "Entry_MopsClose",
+    "FEED_CRUDE": "Entry_Crude",                 # CrudeLog ของ OIL BOT (WTI/Brent ปิดตลาดจากกลุ่มไลน์) — ข้อมูลประกอบในการ์ด forecast
     "FEED_PRICES": "Entry_Prices",
     "DECISION_LOG": "DecisionLog",
     "DISPATCH_LOG": "DispatchLog",

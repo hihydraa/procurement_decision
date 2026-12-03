@@ -48,7 +48,7 @@ FOOTER = "[ทดสอบ] ยังไม่ผ่านเกณฑ์ผล�
 
 # ---------- ข้อมูลเข้าจาก main.py ----------
 def make_input(outlook: dict, asof, headsup: pd.DataFrame = None, fund: pd.DataFrame = None, dispatch: dict = None,
-               prices_now: dict = None) -> dict:
+               prices_now: dict = None, context: dict = None) -> dict:
     """ย่อผลของ engine.decide_outlook ให้เหลือเฉพาะที่ข้อความใช้ (ช่วง 24 ชม.) — เขียนเป็นไฟล์ให้ขั้นส่งอ่าน"""
     fuels = {}
     for d in outlook.values():
@@ -68,15 +68,17 @@ def make_input(outlook: dict, asof, headsup: pd.DataFrame = None, fund: pd.DataF
         out["fund"] = fund_notice(fund, outlook, asof)
     if dispatch is not None:
         out["dispatch"] = dispatch
+    if context is not None:                          # ข้อมูลตลาดประกอบ (market_context.build) แสดงในการ์ด/ข้อความ forecast
+        out["context"] = context
     if prices_now is not None:                       # {fuel: {"ผู้ค้า|คลัง": ราคา ณ asof}} ใช้ประมาณราคาต่ำสุดตลาดหลังการปรับที่ประกาศ
         out["prices_now"] = {f: {str(k): float(v) for k, v in (s or {}).items()} for f, s in prices_now.items()}
     return out
 
 
 def write_input(outlook: dict, asof, path: str = INPUT_FILE, headsup: pd.DataFrame = None, fund: pd.DataFrame = None,
-                dispatch: dict = None, prices_now: dict = None) -> None:
+                dispatch: dict = None, prices_now: dict = None, context: dict = None) -> None:
     with open(path, "w", encoding="utf-8") as fh:
-        json.dump(make_input(outlook, asof, headsup, fund, dispatch, prices_now), fh, ensure_ascii=False, indent=1)
+        json.dump(make_input(outlook, asof, headsup, fund, dispatch, prices_now, context), fh, ensure_ascii=False, indent=1)
 
 
 # ---------- แผนส่งรถช่วงบ่าย (engine.decide_dispatch) : ตรงกับเวลาที่หน้างานตัดสินใจจริง (ดูราคา/PO 10:00–18:00 , สั่งคนขับ 15:00–20:00) ----------
@@ -806,6 +808,21 @@ def retail_lines(retail: pd.DataFrame, asof: pd.Timestamp) -> list:
     return out + ([f"ผลจริงสะสม (ราคาปลีก): {' · '.join(stats)}"] if stats else [])
 
 
+def context_lines(inp: dict) -> list:
+    """ข้อมูลตลาดประกอบ (market_context ; เจ้าของระบบ 3/12/2026) — ไม่ใช่ปัจจัยของโมเดลทุกตัว"""
+    ctx = inp.get("context") or {}
+    out = []
+    for fuel, name in FUELS:
+        rows = (ctx.get(fuel) or {}).get("jobber") or []
+        if rows:
+            out += [f"{name}:"] + [f"   • {r}" for r in rows]
+    if ctx.get("shared"):
+        out += [f"🛢 น้ำมันดิบ: {' '.join(ctx['shared'])}"]
+    if not out:
+        return []
+    return ["📊 ข้อมูลตลาด (ประกอบ ไม่ใช่ปัจจัยของโมเดลทุกตัว)"] + out + [""]
+
+
 def build_message(inp: dict, log: pd.DataFrame, on_demand: bool = False, retail: pd.DataFrame = None) -> tuple:
     """(ข้อความ, รหัสจุดอ้างอิงสำหรับกันส่งซ้ำ) ; on_demand = ข้อความสำหรับตอบเมื่อพิมพ์ถาม (ใช้คำทายล่าสุดที่ยังไม่หมดอายุ)
     retail = RetailFcLog ที่ผ่าน prep_retail แล้ว (None = ไม่ใส่ส่วนราคาขายปลีก เช่น ข้อความประจำคืน)"""
@@ -851,6 +868,7 @@ def build_message(inp: dict, log: pd.DataFrame, on_demand: bool = False, retail:
         if ups or downs:
             lines += ["", "สัญญาณคืนนี้"] + ([f"• ชี้ขึ้น: {', '.join(ups[:2])}"] if ups else []) + ([f"• ชี้ลง: {', '.join(downs[:2])}"] if downs else [])
         lines.append("")
+    lines += context_lines(inp)
     lines += ["ผลงานที่ผ่านมา (ราคาส่ง Jobber)"] + last_results(log) + [""] + live_summary(log) + pm_summary(log) + [""]
     if retail is not None:
         lines += retail_lines(retail, asof) + [""]
