@@ -1,0 +1,243 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+.st{font-family:var(--font-anthropic-sans);color:var(--color-fg);max-width:1100px}
+.st h1{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--cds-font-size-title);margin:0 0 4px}
+.st h2{font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium);margin:28px 0 8px}
+.st .sub{color:var(--color-fg-muted);margin:0 0 16px}
+.st .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:var(--cds-gap-md)}
+.st .card{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-lg)}
+.st .card .k{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.st .card .v{font-family:var(--font-anthropic-serif);font-size:26px;font-variant-numeric:tabular-nums;margin:4px 0}
+.st .card .n{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted)}
+.st .chart{min-height:260px;position:relative}
+.st .wrap{overflow-x:auto}
+.st table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:var(--cds-font-size-caption)}
+.st th,.st td{padding:6px 8px;border-bottom:1px solid var(--color-border-line);text-align:right;white-space:nowrap}
+.st th:first-child,.st td:first-child{text-align:left}
+.st .ok{color:var(--color-ok)}.st .bad{color:var(--color-bad)}.st .warn{color:var(--color-warn)}
+.st .tip{position:absolute;pointer-events:none;background:var(--cds-surface-popover);border:1px solid var(--cds-border);box-shadow:var(--cds-shadow-popover);color:var(--cds-text-secondary);padding:6px 8px;border-radius:6px;font-size:var(--cds-font-size-caption);display:none}
+.st .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin:4px 0}
+.st .legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+.st .note{color:var(--color-fg-muted);font-size:var(--cds-font-size-caption);margin-top:6px}
+</style>
+<div class="st">
+<h1 id="title">ST ยางตลาด — บันทึกซื้อรายวัน</h1>
+<p class="sub" id="takeaway"><span data-draw="takeaway">—</span></p>
+
+<div class="cards" id="kpis">
+ <div class="card"><div class="k">สต็อก G95 เปิดวันนี้ (ประมาณ)</div><div class="v"><span class="dash-skeleton" data-draw="k_g95_cover" data-source="kpi" data-field="g95_cover" data-row="0"></span></div><div class="n">วันที่ขายได้ ถัวเฉลี่ย 14 วัน (นับรวมถังและรถ MT)</div></div>
+ <div class="card"><div class="k">สต็อก ดีเซล เปิดวันนี้ (ประมาณ)</div><div class="v"><span class="dash-skeleton" data-draw="k_ds_cover" data-source="kpi" data-field="ds_cover" data-row="0"></span></div><div class="n">วัน · รวมดีเซลใช้ภายในที่ประมาณไว้</div></div>
+ <div class="card"><div class="k">ซื้อเข้า ST 7 วันล่าสุด</div><div class="v"><span class="dash-skeleton" data-draw="k_bought7" data-source="kpi" data-field="bought7" data-row="0"></span></div><div class="n">ลิตร ทุกชนิด (ไม่รวมรถ 64 ที่ยังไม่ระบุปลายทาง)</div></div>
+ <div class="card"><div class="k">ส่วนต่างราคาซื้อเทียบราคาประกาศ 30 วัน</div><div class="v"><span class="dash-skeleton" data-draw="k_save30" data-source="kpi" data-field="save30" data-row="0"></span></div><div class="n">บาท (+ จ่ายต่ำกว่าประกาศ) เฉพาะแถวที่ PO มีราคาประกาศ</div></div>
+ <div class="card"><div class="k">ยอดขายพรุ่งนี้ (พยากรณ์) รวม</div><div class="v"><span class="dash-skeleton" data-draw="k_fc1" data-source="kpi" data-field="fc_next" data-row="0"></span></div><div class="n">ลิตร ทุกชนิด วันที่ <span data-draw="k_fc1_date" data-source="kpi" data-field="next_date" data-row="0">—</span></div></div>
+</div>
+
+<h2 id="h-sales">ยอดขายจริงเทียบพยากรณ์</h2>
+<select class="dash-select" data-draw="fuelsel" aria-label="ชนิดน้ำมัน" data-source="daily"></select>
+<div class="legend"><span><i style="background:var(--cds-chart-muted)"></i>พยากรณ์ (โมเดลที่เลือกต่อชนิด)</span><span><i data-draw="lg_actual"></i>ยอดขายจริง</span><span>ปลายขวาคือ 7 วันข้างหน้า</span></div>
+<div class="chart" data-draw="saleschart" data-source="daily" data-fetchpriority="high">—</div>
+<p class="note"><span data-draw="wape_note" data-source="scores" data-field="wape_pct">—</span></p>
+
+<h2 id="h-cover">สต็อกประมาณ (วันที่ขายได้)</h2>
+<div class="legend" data-draw="cover_legend"></div>
+<div class="chart" data-draw="coverchart" data-source="daily">—</div>
+<p class="note">ย้อนคำนวณจากสต็อกที่นับ 4 ธ.ค. · B20 ไม่แสดง เพราะย้อนแล้วติดลบ (ซื้อมากกว่าขายสะสม) · ดีเซลมีค่าประมาณใช้ภายใน 1,300 ลิตร/วัน จึงคลาดเคลื่อนได้</p>
+
+<h2 id="h-log">บันทึกรายวัน (30 วันล่าสุด)</h2>
+<div class="wrap">
+<table data-draw="logtable" data-source="log" data-row-key="date">
+ <thead><tr><th data-field="date">วันที่</th><th data-field="bought">ซื้อเข้า ST (ลิตร)</th><th data-field="ticket">ในนั้นตั๋วปั๊ม</th><th data-field="sales">ขายจริง (ลิตร)</th><th data-field="fc">พยากรณ์ (ลิตร)</th><th data-field="err">คลาด %</th><th data-field="g95">สต็อก G95 (วัน)</th><th data-field="g91">สต็อก G91 (วัน)</th><th data-field="ds">สต็อก ดีเซล (วัน)</th><th data-field="save">ส่วนต่างราคา (บาท)</th></tr></thead>
+ <tbody></tbody>
+</table>
+</div>
+<p class="note">ยังไม่มีป้าย “ซื้อดี/พลาด” เพราะต้องมีราคาประกาศวันถัดไปเพื่อตัดสิน (ราคาที่เก็บไว้เริ่ม 22 ก.ย. และยังไม่ได้จับคู่กับ PO) · สต็อกวันนี้ใช้จุดนับจริง 4 ธ.ค. · ช่วง มี.ค.–เม.ย. 2569 ถือเป็นค่าผิดปกติ ไม่ใช้สอนพยากรณ์</p>
+</div>
+
+<script>
+const num = (s) => (s === '' || s == null || s === 'NaN') ? null : +s;
+dash.loader('daily', {
+  description: 'แปลงข้อความ CSV เป็นแถว ตัวเลขเป็น number',
+  fn: ({answer}) => {
+    const lines = String(answer).trim().split(/\r?\n/);
+    const cols = lines[0].split(',');
+    const numeric = new Set(['sales_l','forecast_l','bought_l','ticket_l','avg_price','list_price_cover_l','saving_baht','opening_stock_l','cover_days']);
+    return {columns: cols, rows: lines.slice(1).map((l) => {
+      const c = l.split(','); const o = {};
+      cols.forEach((k, i) => { o[k] = numeric.has(k) ? num(c[i]) : c[i]; });
+      return o;
+    })};
+  }
+});
+dash.loader('scores', {
+  description: 'แปลงข้อความ CSV ของคะแนน backtest เป็นแถว',
+  fn: ({answer}) => {
+    const lines = String(answer).trim().split(/\r?\n/);
+    const cols = lines[0].split(',');
+    return {columns: cols, rows: lines.slice(1).map((l) => {
+      const c = l.split(','); const o = {};
+      cols.forEach((k, i) => { o[k] = ['wape_pct','wape_mon_sat_pct','bias_pct','n','horizon'].includes(k) ? +c[i] : c[i]; });
+      return o;
+    })};
+  }
+});
+dash.calc('log', {
+  title: 'บันทึกรายวันรวมทุกชนิด', description: 'รวมซื้อ/ขาย/พยากรณ์ต่อวัน และสต็อก (วัน) ของ G95 G91 ดีเซล',
+  inputs: ['daily'],
+  fn: (daily) => {
+    const by = new Map();
+    for (const r of daily) {
+      if (!by.has(r.date)) by.set(r.date, {date: r.date, bought: 0, ticket: 0, sales: 0, fc: 0, hasSales: false, save: 0, g95: null, g91: null, ds: null});
+      const o = by.get(r.date);
+      o.bought += r.bought_l || 0; o.ticket += r.ticket_l || 0; o.save += r.saving_baht || 0;
+      if (r.sales_l != null) { o.sales += r.sales_l; o.hasSales = true; }
+      o.fc += r.forecast_l || 0;
+      if (r.fuel === 'G95') o.g95 = r.cover_days;
+      if (r.fuel === 'G91') o.g91 = r.cover_days;
+      if (r.fuel === 'DIESEL') o.ds = r.cover_days;
+    }
+    return [...by.values()].sort((a, b) => a.date < b.date ? 1 : -1)
+      .filter((o) => o.hasSales || o.date === [...by.keys()].filter((d) => !by.get(d).hasSales).sort()[0])
+      .slice(0, 31).map((o) => ({date: o.date, bought: o.bought, ticket: o.ticket, sales: o.hasSales ? o.sales : null,
+        fc: o.fc, err: o.hasSales && o.sales > 0 ? Math.round(100 * (o.fc - o.sales) / o.sales) : null,
+        g95: o.g95, g91: o.g91, ds: o.ds, save: o.hasSales ? Math.round(o.save) : null}));
+  }
+});
+dash.calc('kpi', {
+  title: 'ตัวเลขสรุปหัวหน้า', description: 'สรุปจากไฟล์รายวัน : สต็อกวันนี้ ซื้อ 7 วัน ส่วนต่างราคา 30 วัน พยากรณ์พรุ่งนี้',
+  inputs: ['daily'],
+  fn: (daily) => {
+    const dates = [...new Set(daily.map((r) => r.date))].sort();
+    const lastActual = dates.filter((d) => daily.some((r) => r.date === d && r.sales_l != null)).pop();
+    const today = dates[dates.indexOf(lastActual) + 1];
+    const next = dates[dates.indexOf(lastActual) + 2];
+    const inWin = (d, n) => dates.indexOf(d) > dates.indexOf(lastActual) - n && dates.indexOf(d) <= dates.indexOf(lastActual);
+    const cover = (f) => (daily.find((r) => r.date === today && r.fuel === f) || {}).cover_days;
+    return [{
+      last_actual: lastActual, today, next_date: next,
+      g95_cover: cover('G95'), ds_cover: cover('DIESEL'),
+      bought7: daily.filter((r) => inWin(r.date, 7)).reduce((s, r) => s + (r.bought_l || 0), 0),
+      save30: Math.round(daily.filter((r) => inWin(r.date, 30)).reduce((s, r) => s + (r.saving_baht || 0), 0)),
+      fc_next: Math.round(daily.filter((r) => r.date === next).reduce((s, r) => s + (r.forecast_l || 0), 0))
+    }];
+  }
+});
+
+const fmt = d3.format(',.0f'), fmt1 = d3.format(',.1f'), pf = d3.utcParse('%Y-%m-%d'), df = d3.utcFormat('%d %b');
+const NAMES = {G95: 'G95', G91: 'G91', DIESEL: 'ดีเซล (B7)', B20: 'B20'};
+const FUELS = ['G95', 'G91', 'DIESEL', 'B20'];
+const ok = (s) => dash.data(s).status === 'ok';
+
+dash.draw('takeaway', (el) => {
+  const k = dash.data('kpi');
+  if (k.status !== 'ok' || !k.data.length) { el.textContent = '—'; return; }
+  const r = k.data[0];
+  el.textContent = 'ข้อมูลขายล่าสุด ' + df(pf(r.last_actual)) + ' · G95 เหลือประมาณ ' + fmt1(r.g95_cover) + ' วัน และดีเซลประมาณ ' + fmt1(r.ds_cover) + ' วัน เมื่อเปิดวัน ' + df(pf(r.today));
+});
+const kp = (name, field, f) => dash.draw(name, (el) => {
+  const k = dash.data('kpi');
+  if (k.status === 'loading') return;
+  el.classList.remove('dash-skeleton');
+  el.textContent = (k.status === 'ok' && k.data[0][field] != null) ? f(k.data[0][field]) : '—';
+});
+kp('k_g95_cover', 'g95_cover', fmt1); kp('k_ds_cover', 'ds_cover', fmt1);
+kp('k_bought7', 'bought7', fmt); kp('k_save30', 'save30', (v) => (v > 0 ? '+' : '') + fmt(v)); kp('k_fc1', 'fc_next', fmt);
+dash.draw('k_fc1_date', (el) => { const k = dash.data('kpi'); el.textContent = k.status === 'ok' ? df(pf(k.data[0].next_date)) : '—'; });
+dash.draw('lg_actual', (el) => { el.style.background = dash.colors[0]; });
+
+dash.draw('fuelsel', (sel) => {
+  sel.replaceChildren(...FUELS.map((f) => new Option(NAMES[f], f)));
+  sel.value = dash.params().fuel || 'G95';
+  sel.onchange = () => dash.setParams({fuel: sel.value});
+});
+
+function frame(el, h) {
+  el.replaceChildren();
+  const w = Math.max(el.clientWidth, 280);
+  const svg = d3.select(el).append('svg').attr('width', w).attr('height', h).attr('viewBox', [0, 0, w, h]);
+  const tip = d3.select(el).append('div').attr('class', 'tip');
+  return {svg, tip, w, h};
+}
+function axes(svg, x, y, m, w, h, yfmt) {
+  svg.append('g').attr('transform', `translate(0,${h - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(w / 90))).tickFormat(d3.utcFormat('%d %b')).tickSizeOuter(0))
+    .call((g) => g.selectAll('text').style('fill', 'var(--cds-text-secondary)').style('font-size', 'var(--cds-font-size-caption)'));
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(yfmt).tickSize(-(w - m.l - m.r)))
+    .call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); g.selectAll('text').style('fill', 'var(--cds-text-secondary)').style('font-size', 'var(--cds-font-size-caption)'); });
+}
+dash.draw('saleschart', (el) => {
+  const d = dash.data('daily');
+  if (d.status !== 'ok') { el.textContent = d.status === 'error' ? 'โหลดข้อมูลไม่สำเร็จ' : '—'; return; }
+  const f = dash.params().fuel || 'G95';
+  const dates = [...new Set(d.data.map((r) => r.date))].sort();
+  const lastActual = dates.filter((x) => d.data.some((r) => r.date === x && r.sales_l != null)).pop();
+  const i1 = dates.indexOf(lastActual);
+  const rows = d.data.filter((r) => r.fuel === f && dates.indexOf(r.date) > i1 - 45 && dates.indexOf(r.date) <= i1 + 7)
+    .map((r) => ({t: pf(r.date), s: r.sales_l, fc: r.forecast_l, d: r.date}));
+  const {svg, tip, w, h} = frame(el, 280);
+  const m = {l: 56, r: 12, t: 10, b: 26};
+  const x = d3.scaleUtc().domain(d3.extent(rows, (r) => r.t)).range([m.l, w - m.r]);
+  const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => Math.max(r.s || 0, r.fc || 0)) * 1.08]).nice().range([h - m.b, m.t]);
+  axes(svg, x, y, m, w, h, d3.format('~s'));
+  const line = (key) => d3.line().defined((r) => r[key] != null).x((r) => x(r.t)).y((r) => y(r[key]));
+  svg.append('path').datum(rows).attr('fill', 'none').attr('stroke-width', 2).style('stroke', 'var(--cds-chart-muted)').attr('d', line('fc'));
+  svg.append('path').datum(rows).attr('fill', 'none').attr('stroke-width', 2).style('stroke', dash.colors[0]).attr('d', line('s'));
+  svg.attr('role', 'img').attr('aria-label', 'ยอดขายจริงเทียบพยากรณ์ของ ' + NAMES[f] + ' รายวัน');
+  const bis = d3.bisector((r) => r.t).center;
+  svg.on('mousemove', (ev) => {
+    const r = rows[bis(rows, x.invert(d3.pointer(ev)[0]))];
+    tip.style('display', 'block').style('left', Math.min(w - 170, Math.max(0, x(r.t) - 60)) + 'px').style('top', '4px')
+      .text(df(r.t) + ' · จริง ' + (r.s == null ? '—' : fmt(r.s)) + ' · พยากรณ์ ' + (r.fc == null ? '—' : fmt(r.fc)));
+  }).on('mouseleave', () => tip.style('display', 'none'));
+});
+dash.draw('wape_note', (el) => {
+  const s = dash.data('scores');
+  if (s.status !== 'ok') { el.textContent = '—'; return; }
+  const f = dash.params().fuel || 'G95';
+  const best = s.data.filter((r) => r.fuel === f && r.horizon === 1).sort((a, b) => a.wape_pct - b.wape_pct)[0];
+  el.textContent = NAMES[f] + ': ความคลาดเคลื่อนรวมย้อนหลังล่วงหน้า 1 วัน ' + fmt1(best.wape_pct) + '% (ทดสอบ ' + best.n + ' วัน ตั้งแต่ 1 ก.ค. ยิ่งต่ำยิ่งแม่น) · วันอาทิตย์ขายต่ำมาก';
+});
+const COVER = ['G95', 'G91', 'DIESEL'];
+dash.draw('cover_legend', (el) => {
+  el.replaceChildren(...COVER.map((f, i) => { const s = document.createElement('span'); const b = document.createElement('i'); b.style.background = dash.colors[i]; s.append(b, NAMES[f]); return s; }));
+});
+dash.draw('coverchart', (el) => {
+  const d = dash.data('daily');
+  if (d.status !== 'ok') { el.textContent = d.status === 'error' ? 'โหลดข้อมูลไม่สำเร็จ' : '—'; return; }
+  const dates = [...new Set(d.data.map((r) => r.date))].sort();
+  const lastActual = dates.filter((x) => d.data.some((r) => r.date === x && r.sales_l != null)).pop();
+  const i1 = dates.indexOf(lastActual) + 1;
+  const rows = d.data.filter((r) => COVER.includes(r.fuel) && r.cover_days != null && dates.indexOf(r.date) > i1 - 60 && dates.indexOf(r.date) <= i1)
+    .map((r) => ({t: pf(r.date), f: r.fuel, v: r.cover_days}));
+  const {svg, tip, w, h} = frame(el, 260);
+  const m = {l: 40, r: 12, t: 10, b: 26};
+  const x = d3.scaleUtc().domain(d3.extent(rows, (r) => r.t)).range([m.l, w - m.r]);
+  const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.v) * 1.08]).nice().range([h - m.b, m.t]);
+  axes(svg, x, y, m, w, h, d3.format('~g'));
+  COVER.forEach((f, i) => svg.append('path').datum(rows.filter((r) => r.f === f)).attr('fill', 'none').attr('stroke-width', 2).style('stroke', dash.colors[i]).attr('d', d3.line().x((r) => x(r.t)).y((r) => y(r.v))));
+  svg.attr('role', 'img').attr('aria-label', 'สต็อกประมาณเป็นจำนวนวันที่ขายได้ ของ G95 G91 และดีเซล');
+  svg.on('mousemove', (ev) => {
+    const t = x.invert(d3.pointer(ev)[0]);
+    const near = rows.filter((r) => Math.abs(r.t - t) < 43200000);
+    if (!near.length) return;
+    tip.style('display', 'block').style('left', Math.min(w - 220, Math.max(0, x(near[0].t) - 60)) + 'px').style('top', '4px')
+      .text(df(near[0].t) + ' · ' + near.map((r) => NAMES[r.f] + ' ' + fmt1(r.v)).join(' · '));
+  }).on('mouseleave', () => tip.style('display', 'none'));
+});
+dash.draw('logtable', (tbl) => {
+  const l = dash.data('log');
+  const tb = tbl.querySelector('tbody');
+  if (l.status !== 'ok') { tb.replaceChildren(); return; }
+  const cell = (tr, v, cls) => { const td = document.createElement('td'); td.textContent = v; if (cls) td.className = cls; tr.append(td); };
+  tb.replaceChildren(...l.data.map((r) => {
+    const tr = document.createElement('tr'); tr.dataset.key = encodeURIComponent(r.date);
+    const t0 = document.createElement('td'); t0.textContent = r.date; tr.append(t0);
+    const dash_ = (v, f) => v == null ? '—' : f(v);
+    cell(tr, r.sales == null ? '—' : fmt(r.bought)); cell(tr, r.sales == null ? '—' : fmt(r.ticket));
+    cell(tr, dash_(r.sales, fmt)); cell(tr, fmt(r.fc));
+    cell(tr, dash_(r.err, (v) => (v > 0 ? '+' : '') + v), r.err != null && Math.abs(r.err) > 25 ? 'warn' : '');
+    cell(tr, dash_(r.g95, fmt1), r.g95 != null && r.g95 < 2.5 ? 'bad' : ''); cell(tr, dash_(r.g91, fmt1)); cell(tr, dash_(r.ds, fmt1));
+    cell(tr, dash_(r.save, (v) => (v > 0 ? '+' : '') + fmt(v)), r.save != null && r.save < 0 ? 'bad' : '');
+    return tr;
+  }));
+});
+</script>
