@@ -136,5 +136,86 @@ class TestPoTrips(unittest.TestCase):
         self.assertEqual(set(trips[0]), set(pt.TRIP_FIELDS))
 
 
+def mk(cells, n=16):
+    row = [""] * n
+    for i, v in cells.items():
+        row[i] = v
+    return row
+
+
+# แท็บ "02" ของ PO 2569-06 (ข้อมูลจริง ตัดชื่อคนขับ/ทะเบียนออก) : หัวตาราง 3 ชนิด B7/91/95 ; หมายเหตุอยู่คอลัมน์ K
+H3 = ["สถานที่รับน้ำมัน", "รถ/พขร", "รายการ", "B7", "91", "95", "รับจ้างขนส่ง", "ยอดสุทธิ", "ราคาขายตั๋ว", "ผู้ขาย", "หมายเหตุ"]
+H3_CODES = H3 + ["", "⛽ : D/G91/G95"]
+J = {2: "จ๊อบเปอร์", 3: "ต้องบุญ", 4: "ต้องบุญ", 5: "ต้องบุญ"}
+JUNE02 = [
+    ["วันที่ 02/06/2569"], [], H3, mk(J),
+    mk({0: "ต้องบุญ", 1: "68", 2: "จำนวนลิตร", 3: "  12,000 ", 5: "  32,000 ", 6: "  -   ", 7: "  44,000 ", 12: "1/6/69 : ปรับลง บางคลัง 16.15 น."}),
+    mk({1: "x", 2: "ราคา/ลิตร", 3: "34.88", 5: "39.76", 12: "⭐สตาร์ ฟูเอลส์  (SFL)"}),
+    mk({0: "ดาว สระบุรี", 1: "x", 2: "จำนวนเงิน", 3: "  418,560 ", 5: "  1,272,320 ", 7: "  1,690,880.00 ", 10: " ราคาวันที่ 1 โหลดน้ำมันหลังเที่ยงคืน"}),
+    mk({2: "มุกดาหาร", 12: "🔔สระบุรี :"}),
+    mk({2: "ยางตลาด", 10: "ค่าขนส่ง 0.58", 12: "D/ULG/G91/G95/E20/B20"}),
+    mk({2: "กระนวน", 3: "  12,000 ", 5: "  32,000 ", 11: "00:11", 12: "34.94/50.57/39.60/39.82/34.76/30.11"}),
+    mk({2: "วานรนิวาส"}), [],
+    H3, mk(J),
+    mk({0: "ต้องบุญ", 1: "64", 2: "จำนวนลิตร", 3: "  25,000 ", 5: "  18,000 ", 6: "  -   ", 7: "  43,000 "}),
+    mk({2: "ราคา/ลิตร", 3: "35.09", 5: "39.18"}),
+    mk({0: "ไออาร์พีซี ระยอง", 2: "จำนวนเงิน"}),
+    mk({2: "มุกดาหาร", 3: "  25,000 ", 5: "  18,000 "}),
+    mk({2: "ยางตลาด", 10: "ค่าขนส่ง 0.9", 11: "18:00"}),
+    mk({2: "กระนวน", 12: "2/6/69 : ปรับลงดีเซล 17.15 น."}), mk({2: "วานรนิวาส"}), [],
+    H3_CODES, mk(J),
+    mk({0: "ต้องบุญ", 1: "70", 2: "จำนวนลิตร", 3: "  22,000 ", 4: "  4,000 ", 5: "  18,000 ", 6: "  -   ", 7: "  44,000 ", 12: "อยุธยา : 35.31/39.32/39.52"}),
+    mk({2: "ราคา/ลิตร", 3: "35.27", 4: "  39.28 ", 5: "39.48"}),
+    mk({0: "ไออาร์พีซี นครหลวง", 2: "จำนวนเงิน"}),
+    mk({2: "มุกดาหาร"}), mk({2: "ยางตลาด", 10: "ค่าขนส่ง 0.7", 11: "20:00"}), mk({2: "กระนวน"}),
+    mk({2: "วานรนิวาส", 3: "  22,000 ", 4: "  4,000 ", 5: "  18,000 "}), [],
+    H3, mk({2: "จ๊อบเปอร์", 3: "ตั๋วปั้มยางตลาด", 4: "ตั๋วปั้มยางตลาด", 5: "ตั๋วปั้มยางตลาด"}),
+    mk({0: "ตั๋วปั้มยางตลาด", 1: "66", 2: "จำนวนลิตร", 3: "  15,000 ", 5: "  4,000 ", 6: "  -   ", 7: "  19,000 "}),
+    mk({2: "ราคา/ลิตร", 3: "40.16", 5: "42.36"}),
+    mk({0: "TPN บ้านไผ่", 2: "จำนวนเงิน"}),
+    mk({2: "มุกดาหาร"}), mk({2: "ยางตลาด", 3: "  15,000 ", 5: "  4,000 ", 10: "ค่าขนส่ง 0.24"}), mk({2: "กระนวน"}), mk({2: "วานรนิวาส"}),
+]
+
+
+class TestThreeFuelLayout(unittest.TestCase):
+    """แท็บ ม.ย./ก.ค. 2569 มีหัวตาราง B7/91/95 (ไม่มี B20/E20) : ต้องแมปคอลัมน์ตามหัวตาราง ไม่ใช่ตามตำแหน่งตายตัว"""
+
+    def setUp(self):
+        self.trips, self.summary = pt.parse_tab_trips(JUNE02, "2569-06", "02")
+
+    def test_fuels_mapped_by_header_not_position(self):
+        self.assertEqual({t["fuel"] for t in self.trips}, {"B7", "G91", "G95"})      # ไม่มี B20/E20 ปลอม
+        self.assertEqual(self.summary["trips"], 4)
+        self.assertEqual(self.summary["liters"], 44000 + 43000 + 44000 + 19000)
+        self.assertEqual(self.summary["unallocated_l"], 0)
+
+    def test_truck_68_to_krananuan_with_block_level_freight_fallback(self):
+        t = {x["fuel"]: x for x in by(self.trips, truck="68")}
+        self.assertEqual((t["B7"]["dest"], t["B7"]["dest_l"], t["B7"]["price"], t["B7"]["transport"]), ("กระนวน", 12000.0, 34.88, 0.58))
+        self.assertEqual((t["G95"]["dest"], t["G95"]["dest_l"], t["G95"]["price"], t["G95"]["transport"]), ("กระนวน", 32000.0, 39.76, 0.58))
+        self.assertEqual((t["B7"]["list_price"], t["G95"]["list_price"]), (34.94, 39.82))
+        self.assertIn("สตาร์", t["B7"]["provider"])
+        self.assertIn("โหลดน้ำมันหลังเที่ยงคืน", t["B7"]["price_note"])
+
+    def test_truck_64_and_70_destinations_and_freight(self):
+        t64 = by(self.trips, truck="64")
+        self.assertEqual({(x["fuel"], x["dest"], x["dest_l"], x["transport"]) for x in t64},
+                         {("B7", "มุกดาหาร", 25000.0, 0.9), ("G95", "มุกดาหาร", 18000.0, 0.9)})
+        t70 = {x["fuel"]: x for x in by(self.trips, truck="70")}
+        self.assertEqual((t70["G91"]["dest"], t70["G91"]["dest_l"], t70["G91"]["price"]), ("วานรนิวาส", 4000.0, 39.28))
+        self.assertEqual((t70["B7"]["list_price"], t70["G91"]["list_price"], t70["G95"]["list_price"]), (35.31, 39.32, 39.52))
+
+    def test_ticket_pump_spelled_with_mai_tho_is_detected(self):
+        t66 = {x["fuel"]: x for x in by(self.trips, truck="66")}
+        self.assertTrue(all(x["source_kind"] == "ตั๋วปั๊ม" for x in t66.values()))
+        self.assertEqual((t66["B7"]["dest"], t66["B7"]["dest_l"], t66["B7"]["price"], t66["B7"]["transport"]), ("ยางตลาด", 15000.0, 40.16, 0.24))
+        self.assertEqual((t66["G95"]["dest_l"], t66["G95"]["price"]), (4000.0, 42.36))
+
+    def test_liters_conserved(self):
+        for row, fuel in {(t["row"], t["fuel"]) for t in self.trips}:
+            rows = by(self.trips, row=row, fuel=fuel)
+            self.assertAlmostEqual(sum(t["dest_l"] for t in rows), rows[0]["purchased_l"])
+
+
 if __name__ == "__main__":
     unittest.main()

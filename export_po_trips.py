@@ -26,7 +26,8 @@ KNOWN_PO_FILES = {
     "2569-11": "1ks4_bwWBpF-2G6aPRTS5NIB34ADS28sNRArgxQrQzAs",
 }
 XLSX_ONLY = {"2569-05": "1AQ5nX1Vyiy-9MHd-cT2liHEgk7lNWgij"}
-OUT_TRIPS, OUT_TABS = "data/po_trips.csv", "data/po_tabs.csv"
+OUT_TRIPS, OUT_TABS, OUT_FILES = "data/po_trips.csv", "data/po_tabs.csv", "data/po_files_status.csv"
+FILE_FIELDS = ["month", "spreadsheet_id", "status", "tabs", "trips"]
 
 
 def api_get(tok, url, params, tries=5):
@@ -79,22 +80,28 @@ def main():
     cur = current_po_file(tok)
     if cur:
         files[cur[0]] = cur[1]
-    all_trips, all_tabs, skipped = [], [], []
+    all_trips, all_tabs, skipped, status = [], [], [], []
     for label in sorted(files):
         try:
             t, s = read_file(tok, label, files[label])
         except requests.HTTPError as e:
-            skipped.append((label, e.response.status_code))
+            code = e.response.status_code if e.response is not None else "?"
+            skipped.append((label, code))
+            status.append({"month": label, "spreadsheet_id": files[label], "status": f"skipped: HTTP {code}", "tabs": 0, "trips": 0})
             continue
         all_trips.extend(t)
         all_tabs.extend(s)
-        print(f"[PO] {label}: {len(s)} แท็บวัน, {len({(x['tab'], x['row']) for x in t})} เที่ยว")
-    for label in XLSX_ONLY:
+        n_trips = len({(x["tab"], x["row"]) for x in t})
+        status.append({"month": label, "spreadsheet_id": files[label], "status": "ok", "tabs": len(s), "trips": n_trips})
+        print(f"[PO] {label}: {len(s)} แท็บวัน, {n_trips} เที่ยว")
+    for label, sid in XLSX_ONLY.items():
         skipped.append((label, "xlsx"))
+        status.append({"month": label, "spreadsheet_id": sid, "status": "skipped: xlsx (ไม่ใช่ Google Sheet)", "tabs": 0, "trips": 0})
     all_trips.sort(key=lambda r: (r["date"], r["tab"], r["row"], r["fuel"], r["dest"]))
     all_tabs.sort(key=lambda r: (r["month"], r["date"], r["tab"]))
     write_csv(OUT_TRIPS, TRIP_FIELDS, all_trips)
     write_csv(OUT_TABS, TAB_FIELDS, all_tabs)
+    write_csv(OUT_FILES, FILE_FIELDS, sorted(status, key=lambda r: r["month"]))
 
     print(f"[PO] เขียน {OUT_TRIPS}: {len(all_trips)} แถว ; {OUT_TABS}: {len(all_tabs)} แท็บ")
     for label, why in skipped:
