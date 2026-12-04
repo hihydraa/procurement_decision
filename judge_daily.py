@@ -17,6 +17,7 @@ import math
 
 import pandas as pd
 
+from depot_transport import fill_transport
 from st_stock import load_assumptions
 
 FUELS = ["G95", "G91", "DIESEL"]            # B20 ไม่นำมาตัดสิน (สต็อกย้อนไม่น่าเชื่อถือ)
@@ -103,7 +104,7 @@ def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None):
             "thb_exec": round(t_exec), "possible_l": possible}
 
 
-def build(sales, stock, po, prices, a):
+def build(sales, stock, po, prices, a, transport=None):
     a = assumption_defaults(a)
     s = sales.assign(date=pd.to_datetime(sales["date"])).groupby(["date", "fuel"]).liters.sum().unstack().reindex(columns=FUELS).fillna(0)
     s = s.reindex(pd.date_range(s.index.min(), s.index.max())).fillna(0)
@@ -114,6 +115,8 @@ def build(sales, stock, po, prices, a):
     for c in ("price", "transport"):
         if c not in p.columns:
             p[c] = float("nan")
+    if transport is not None and len(transport) and {"depot", "dest", "date"} <= set(p.columns):
+        p["transport"] = fill_transport(p, transport)            # PO ที่ไม่ระบุค่าขนส่ง -> ใช้อัตราล่าสุดของคลังนั้นจากตาราง
     p["f"] = p.fuel.map(PO_FUEL)
     p = p.dropna(subset=["f"])
     p["date"] = pd.to_datetime(p["date"])
@@ -155,7 +158,7 @@ def build(sales, stock, po, prices, a):
 def main():
     a = load_assumptions("config/st/st_assumptions.csv")
     df = build(pd.read_csv("data/st_sales_daily.csv"), pd.read_csv("data/st_stock_daily.csv"), pd.read_csv("data/po_trips.csv"),
-               pd.read_csv("data/market_daily_close.csv"), a)
+               pd.read_csv("data/market_daily_close.csv"), a, pd.read_csv("data/depot_transport.csv"))
     df.to_csv("data/st_purchase_log.csv", index=False, encoding="utf-8", quoting=csv.QUOTE_MINIMAL)
     print(f"[JUDGE] {len(df)} วัน ; ", df.cls.value_counts().to_dict() if len(df) else "ไม่มีวันที่ตัดสินได้ (ยังไม่มีราคาปิด?)")
 

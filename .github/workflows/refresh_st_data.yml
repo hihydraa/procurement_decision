@@ -15,6 +15,8 @@ on:
       - pos_daily.py
       - dashboard_data.py
       - judge_daily.py
+      - depot_transport.py
+      - config/st/depot_transport_manual.csv
       - export_prices.py
       - .github/workflows/refresh_st_data.yml
   schedule:
@@ -38,7 +40,7 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - name: Unit tests
-        run: python -m unittest tests.test_po_trips tests.test_po_parse tests.test_pos_daily tests.test_st_stock tests.test_st_forecast tests.test_judge_daily
+        run: python -m unittest tests.test_po_trips tests.test_po_parse tests.test_pos_daily tests.test_st_stock tests.test_st_forecast tests.test_judge_daily tests.test_depot_transport
       - name: PO trips (read-only via service account)
         run: python export_po_trips.py
         env:
@@ -57,13 +59,15 @@ jobs:
         run: python st_forecast.py
       - name: Dashboard file
         run: python dashboard_data.py
+      - name: Depot transport table
+        run: python depot_transport.py
       - name: Daily purchase judgement
         run: python judge_daily.py
       - name: Commit refreshed data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/po_trips.csv data/po_tabs.csv data/po_files_status.csv data/st_sales_daily.csv data/st_stock_daily.csv data/st_forecast_daily.csv data/st_forecast_backtest.csv data/st_forecast_scores.csv data/st_dashboard_daily.csv data/market_daily_close.csv data/st_purchase_log.csv
+          git add data/po_trips.csv data/po_tabs.csv data/po_files_status.csv data/st_sales_daily.csv data/st_stock_daily.csv data/st_forecast_daily.csv data/st_forecast_backtest.csv data/st_forecast_scores.csv data/st_dashboard_daily.csv data/market_daily_close.csv data/st_purchase_log.csv data/depot_transport.csv
           if git diff --cached --quiet; then
             echo "ไม่มีการเปลี่ยนแปลงของข้อมูล"
           else
