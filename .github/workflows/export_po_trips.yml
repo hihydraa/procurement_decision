@@ -1,0 +1,50 @@
+name: Export PO trips (Drive PO files -> data/po_trips.csv)
+
+# อ่านไฟล์ PO รายเดือนทั้งหมด (อ่านอย่างเดียว) แล้วเขียน data/po_trips.csv + data/po_tabs.csv กลับเข้า branch ที่รัน
+# รันเมื่อ push แก้สคริปต์ที่เกี่ยวข้องบน branch claude/** หรือสั่งมือ (workflow_dispatch) ; ใช้ SA_EMAIL / SA_PRIVATE_KEY เดิมของ repo
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - export_po_trips.py
+      - po_trips.py
+      - po_parse.py
+      - .github/workflows/export_po_trips.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: export-po-trips-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Run PO trip parser unit tests
+        run: python -m unittest tests.test_po_trips tests.test_po_parse
+      - name: Export PO trips
+        run: python export_po_trips.py
+        env:
+          SA_EMAIL: ${{ secrets.SA_EMAIL }}
+          SA_PRIVATE_KEY: ${{ secrets.SA_PRIVATE_KEY }}
+      - name: Commit refreshed data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/po_trips.csv data/po_tabs.csv
+          if git diff --cached --quiet; then
+            echo "ไม่มีการเปลี่ยนแปลงของข้อมูล PO"
+          else
+            git commit -m "data: refresh PO trips (auto)"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
