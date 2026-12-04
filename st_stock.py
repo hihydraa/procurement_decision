@@ -23,7 +23,7 @@ OUT_FIELDS = ["date", "fuel", "opening_est", "opening_low", "opening_high", "arr
 
 
 def load_assumptions(path):
-    a = {"internal": {}, "ub": {}, "event": None}
+    a = {"internal": {}, "ub": {}, "tank": {}, "event": None}
     with open(path, encoding="utf-8") as f:
         for r in csv.DictReader(f):
             k, fu, v = r["key"], r["fuel"], r["value"]
@@ -31,6 +31,8 @@ def load_assumptions(path):
                 a["internal"][fu] = float(v)
             elif k == "soft_upper_bound_l":
                 a["ub"][fu] = float(v)
+            elif k == "tank_capacity_l":
+                a["tank"][fu] = float(v)
             elif k == "event_period":
                 a["event"] = tuple(pd.Timestamp(x) for x in v.split(".."))
             else:

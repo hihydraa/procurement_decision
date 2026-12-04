@@ -43,9 +43,16 @@ class TestJudge(unittest.TestCase):
         self.assertEqual(r["cls"], "warn")
         self.assertEqual(r["thb"], -20000)
 
+    def test_down_but_must_buy_and_did_not(self):
+        low = {f: 15000.0 for f in J.FUELS}
+        r = J.judge(low, AVG, T0, up(-1.0), W, {}, A)
+        self.assertEqual(r["cls"], "bad")
+        self.assertIn("เสี่ยงขาดของ", r["tag"])
+        self.assertEqual(r["thb"], 0)
+
     def test_down_and_must_buy_small_is_fine(self):
         low = {f: 15000.0 for f in J.FUELS}        # หลังขายพรุ่งนี้เหลือ 0.5 วัน < ขั้นต่ำ 1 วัน
-        r = J.judge(low, AVG, T0, up(-1.0), W, {"G95": 19000.0}, A)
+        r = J.judge(low, AVG, T0, up(-1.0), W, {"G95": 16000.0}, A)
         self.assertFalse(r["can_wait"])
         self.assertEqual(r["cls"], "good")
 

@@ -5,7 +5,7 @@
   3 รอได้ไหม : ถ้าไม่ส่งรถวันนี้ พรุ่งนี้ทุกชนิดยังเหลือเกินขั้นต่ำ (min_stock_days x ยอดขายเฉลี่ย 14 วัน)
   4 ส่งรถดีไหม : ราคาขึ้น -> ส่งให้เต็มที่ถังรับได้ ; ราคาลงและรอได้ -> รอ ; ต้องส่ง -> ส่งแค่พอ
 ส่งรถ = ลิตรที่ซื้อจากคลัง/jobber (วันโหลดตาม PO) ; ตั๋วปั๊มแสดงแยกและไม่นำมาตัดสิน (ซื้อเล็กๆ ที่ราคาของตัวเอง)
-ค่าสมมติทั้งหมดอยู่ใน config/st/st_assumptions.csv (min_stock_days, truck_l, small_l, soft_upper_bound_l) ; เป็นค่าประมาณ
+ค่าสมมติทั้งหมดอยู่ใน config/st/st_assumptions.csv (min_stock_days, truck_l, small_l, tank_capacity_l) ; เป็นค่าประมาณ
 บาท = ได้/เสียเทียบกับถ้ารู้ราคาพรุ่งนี้ (ใช้ดูว่าพลาดตรงไหน ไม่ใช่กล่าวโทษ)
 ใช้: python judge_daily.py
 """
@@ -21,7 +21,7 @@ PO_FUEL = {"B7": "DIESEL", "G91": "G91", "G95": "G95"}
 EPS = 0.02
 OUT_FIELDS = ["date", "d_price", "cover_g95", "cover_g91", "cover_diesel", "can_wait", "wait_days", "low_fuel",
               "depot_l", "depot_detail", "ticket_l", "trips", "cls", "tag", "why", "thb", "possible_l"]
-FALLBACK = {"min_stock_days": 1.0, "truck_l": 45000.0, "small_l": 19000.0}
+FALLBACK = {"min_stock_days": 1.0, "truck_l": 42000.0, "small_l": 16000.0}
 n0 = lambda v: f"{round(v):,}"
 
 
@@ -33,7 +33,7 @@ def assumption_defaults(a):
 
 def judge(pre, avg, close_today, close_next, weights, bought, a):
     """pre/avg/weights/bought = dict ตามชนิด ; close_* = dict ราคาปิด ; คืน dict ผลตัดสินของวันเดียว"""
-    caps = {f: a["ub"].get(f, 0.0) for f in FUELS}
+    caps = {f: (a.get("tank") or a["ub"]).get(f, 0.0) for f in FUELS}   # ความจุถังจริง (ถ้ามี) ไม่งั้นใช้เพดานประมาณ
     minS = {f: a["min_stock_days"] * avg[f] for f in FUELS}
     cover = {f: pre[f] / avg[f] if avg[f] else float("nan") for f in FUELS}
     need = any(pre[f] - avg[f] < minS[f] for f in FUELS)
@@ -75,6 +75,9 @@ def judge(pre, avg, close_today, close_next, weights, bought, a):
         elif Lt > 0:
             cls, tag = "good", "✓ จำเป็นต้องส่ง (ส่งแค่พอ)"
             why = f"{low_fuel} ไม่พอรอถึงพรุ่งนี้ จึงต้องส่งแม้ราคาจะลง {ad:.2f} ฿"
+        elif need:
+            cls, tag, thb = "bad", "✗ ต้องส่งแต่ไม่ส่ง: เสี่ยงขาดของ", 0.0
+            why = f"พรุ่งนี้ลง {ad:.2f} ฿ แต่ {low_fuel} เหลือ {cover[low_fuel]:.2f} วันขาย ต่ำกว่าขั้นต่ำ ต้องส่งอย่างน้อยรถเล็ก ({n0(minimum)} ลิตร)"
         else:
             cls, tag, why = "good", "✓ ดี: รอ", f"พรุ่งนี้ลง {ad:.2f} ฿ · ไม่ส่งรถวันนี้ถูกต้อง"
     else:
