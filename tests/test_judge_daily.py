@@ -43,6 +43,28 @@ class TestJudge(unittest.TestCase):
         self.assertEqual(r["cls"], "warn")
         self.assertEqual(r["thb"], -20000)
 
+    def test_exec_component_and_forced_liters(self):
+        low = {f: 15000.0 for f in J.FUELS}                      # ต้องซื้อ ; ราคาลง ; ซื้อ 1 เทรลเลอร์พอดี = ทั้งหมดเป็นลิตรจำเป็น
+        paid = {"G95": T0["G95"] + 0.20}                        # จ่ายแพงกว่าต่ำสุดวันนั้น 0.20
+        r = J.judge(low, AVG, T0, up(-1.0), W, {"G95": 42000.0}, A, paid)
+        self.assertEqual(r["thb_timing"], 0)                    # ลิตรจำเป็น ไม่มีจังหวะ
+        self.assertEqual(r["thb_exec"], -8400)                  # -0.20 x 42,000
+        self.assertEqual(r["thb"], -8400)
+
+    def test_two_trailers_when_forced_one_is_too_much(self):
+        low = {f: 15000.0 for f in J.FUELS}
+        r = J.judge(low, AVG, T0, up(-1.0), W, {"G95": 84000.0}, A, {})
+        self.assertIn("ส่งมากไป", r["tag"])
+        self.assertEqual(r["thb_timing"], -42000)               # ส่วนเกิน 42,000 x ราคาลง 1.0
+
+    def test_need_but_room_less_than_trailer(self):
+        full = {f: 28000.0 for f in J.FUELS}
+        tight = dict(A, tank={"G95": 29000, "G91": 29000, "DIESEL": 29000})
+        avg = {f: 20000.0 for f in J.FUELS}
+        r = J.judge(full, avg, T0, up(-1.0), W, {}, tight)
+        self.assertEqual(r["possible_l"], 0)
+        self.assertIn("ถังรับเทรลเลอร์ไม่ได้", r["tag"])
+
     def test_down_but_must_buy_and_did_not(self):
         low = {f: 15000.0 for f in J.FUELS}
         r = J.judge(low, AVG, T0, up(-1.0), W, {}, A)
