@@ -1,0 +1,89 @@
+import unittest
+import pandas as pd
+import export_prices as E
+import judge_daily as J
+
+A = J.assumption_defaults({"internal": {"DIESEL_mid": 0.0}, "ub": {"G95": 65000, "G91": 65000, "DIESEL": 65000}})
+AVG = {"G95": 10000.0, "G91": 10000.0, "DIESEL": 10000.0}
+W = {"G95": 1 / 3, "G91": 1 / 3, "DIESEL": 1 / 3}
+T0 = {"G95": 36.0, "G91": 36.0, "DIESEL": 36.0}
+
+
+def up(x):
+    return {f: v + x for f, v in T0.items()}
+
+
+def stock(days):
+    return {f: days * 10000.0 for f in J.FUELS}
+
+
+class TestJudge(unittest.TestCase):
+    def test_up_and_bought_is_good(self):
+        r = J.judge(stock(5), AVG, T0, up(1.0), W, {"G95": 45000.0}, A)
+        self.assertEqual(r["cls"], "good")
+        self.assertEqual(r["thb"], 45000)          # Lt x D
+
+    def test_up_and_not_bought_is_miss(self):
+        r = J.judge(stock(5), AVG, T0, up(1.0), W, {}, A)
+        self.assertEqual(r["cls"], "bad")
+        self.assertLess(r["thb"], 0)
+
+    def test_up_but_tank_full_is_neutral(self):
+        full = {f: 64000.0 for f in J.FUELS}
+        r = J.judge(full, AVG, T0, up(1.0), W, {}, A)
+        self.assertEqual(r["cls"], "mid")
+        self.assertIn("ถังรับรถไม่ได้", r["tag"])
+
+    def test_down_can_wait_no_buy_is_good(self):
+        r = J.judge(stock(5), AVG, T0, up(-1.0), W, {}, A)
+        self.assertEqual((r["cls"], r["can_wait"]), ("good", True))
+
+    def test_down_bought_when_could_wait_is_early(self):
+        r = J.judge(stock(5), AVG, T0, up(-1.0), W, {"G95": 20000.0}, A)
+        self.assertEqual(r["cls"], "warn")
+        self.assertEqual(r["thb"], -20000)
+
+    def test_down_and_must_buy_small_is_fine(self):
+        low = {f: 15000.0 for f in J.FUELS}        # หลังขายพรุ่งนี้เหลือ 0.5 วัน < ขั้นต่ำ 1 วัน
+        r = J.judge(low, AVG, T0, up(-1.0), W, {"G95": 19000.0}, A)
+        self.assertFalse(r["can_wait"])
+        self.assertEqual(r["cls"], "good")
+
+    def test_flat_price_and_missing_price(self):
+        self.assertEqual(J.judge(stock(5), AVG, T0, up(0.01), W, {}, A)["cls"], "mid")
+        r = J.judge(stock(5), AVG, T0, {"G95": None, "G91": None, "DIESEL": None}, W, {}, A)
+        self.assertIsNone(r["d_price"])
+
+
+class TestDailyClose(unittest.TestCase):
+    def test_last_record_of_day_and_mapping(self):
+        rows = [dict(date="2026-09-23", fuel_type="B7", min_price="37.0", computed_at="2026-09-23 10:00:00"),
+                dict(date="2026-09-23", fuel_type="B7", min_price="36.5", computed_at="2026-09-23 17:08:00"),
+                dict(date="2026-09-23", fuel_type="G95", min_price="x", computed_at="2026-09-23 17:08:00"),
+                dict(date=46289, fuel_type="G91", min_price=36.3, computed_at="2026-09-24 09:00:00")]
+        out = {(r["date"], r["fuel"]): r for r in E.daily_close(rows)}
+        self.assertEqual(out[("2026-09-23", "DIESEL")]["close_price"], 36.5)
+        self.assertEqual(out[("2026-09-23", "DIESEL")]["day_high"], 37.0)
+        self.assertNotIn(("2026-09-23", "G95"), out)            # ราคาอ่านไม่ได้ ข้าม
+        self.assertEqual(E.norm_date(46289), "2026-09-24")
+
+
+class TestBuild(unittest.TestCase):
+    def test_build_end_to_end_small(self):
+        days = pd.date_range("2026-10-01", "2026-10-20")
+        sales = pd.DataFrame([{"date": d.date().isoformat(), "fuel": f, "liters": 10000.0} for d in days for f in J.FUELS])
+        stock_ = pd.DataFrame([{"date": d.date().isoformat(), "fuel": f, "opening_est": 50000.0} for d in days for f in J.FUELS])
+        po = pd.DataFrame([dict(date="2026-10-15", tab="15", row=3, fuel="G95", dest="ยางตลาด", dest_l=45000.0, counts_as_purchase=True,
+                                unallocated=False, source_kind="คลัง/jobber")])
+        prices = pd.DataFrame([{"date": d.date().isoformat(), "fuel": f, "close_price": 36.0 + (1.0 if d >= pd.Timestamp("2026-10-16") else 0.0), "day_low": 0, "day_high": 0, "records": 1}
+                               for d in days for f in J.FUELS])
+        out = J.build(sales, stock_, po, prices, dict(A, internal={"DIESEL_mid": 0.0}))
+        r = out[out.date == "2026-10-15"].iloc[0]
+        self.assertEqual(r.cls, "good")
+        self.assertEqual(r.depot_l, 45000)
+        self.assertEqual(r.trips, 1)
+        self.assertNotIn("2026-10-20", set(out.date))          # วันสุดท้ายไม่มีวันถัดไป
+
+
+if __name__ == "__main__":
+    unittest.main()

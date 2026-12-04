@@ -34,7 +34,13 @@ def load_assumptions(path):
             elif k == "event_period":
                 a["event"] = tuple(pd.Timestamp(x) for x in v.split(".."))
             else:
-                a[k] = int(v) if v.isdigit() else v
+                try:
+                    a[k] = int(v)
+                except ValueError:
+                    try:
+                        a[k] = float(v)
+                    except ValueError:
+                        a[k] = v
     return a
 
 
