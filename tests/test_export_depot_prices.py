@@ -33,6 +33,16 @@ class TestDepotClose(unittest.TestCase):
         self.assertIn("ดาว สระบุรี", set(out[out.date == "2026-10-30"].depot_key))
 
 
+    def test_peer_stale_dropped(self):
+        df = frame([("ต้องบุญ", "บางจาก", "บางปะอิน", "G95", 35.1, "2026-11-21 15:00"),      # เงียบไป 10 วัน
+                    ("ต้องบุญ", "ไออาร์", "ระยอง", "G95", 36.7, "2026-12-01 16:00"),
+                    ("ต้องบุญ", "ดาว", "สระบุรี", "G95", 36.9, "2026-11-29 09:00"),          # เก่ากว่าล่าสุด < 3 วัน ยังใช้
+                    ("ศรีพลัง", "ไออาร์", "ชุมพร", "G95", 36.0, "2026-11-21 15:00")])         # jobber อื่น เทียบกับพวกเดียวกันเอง
+        out = X.daily_depot_close(df, start="2026-12-01")
+        keys = set(out[out.date == "2026-12-01"].depot_key)
+        self.assertEqual(keys, {"ไออาร์ ระยอง", "ดาว สระบุรี", "ไออาร์ ชุมพร"})
+
+
 class TestBench(unittest.TestCase):
     TBL = pd.DataFrame([
         dict(dest="ยางตลาด", depot="ไออาร์ ระยอง", depot_key="ไออาร์ ระยอง", date="2026-10-01", rate_typical=0.80, rate_min=0.8, rate_max=0.8, trips=1, source="PO"),
