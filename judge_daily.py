@@ -97,8 +97,6 @@ def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None):
         why = f"{low_fuel} เหลือ {cover[low_fuel]:.2f} วันขาย แต่ที่ว่างรวม {n0(roomT)} ลิตร ไม่พอ 1 เทรลเลอร์ ({n0(truck)}) ต้องพึ่งตั๋วปั๊ม/รอ"
     transport = sum(bought.get(f, 0.0) * (a.get("transport", {}).get(f, 0.0)) for f in FUELS)
     total = thb + t_exec
-    if Lt:
-        why += f" · จังหวะ {thb:+,.0f} + ฝีมือซื้อ {t_exec:+,.0f} = {total:+,.0f} บาท"
     return {"d_price": None if D is None else round(D, 3), "cover": cover, "can_wait": not need, "wait_days": waits[low_fuel],
             "low_fuel": low_fuel, "cls": cls, "tag": tag, "why": why, "thb": round(total), "thb_timing": round(thb),
             "thb_exec": round(t_exec), "possible_l": possible}
