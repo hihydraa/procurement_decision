@@ -81,12 +81,49 @@ def build_ledger(sales: pd.DataFrame, po: pd.DataFrame, anchor_date, anchor: dic
                     "arrivals_l": float(arr[f][d]) if in_days else None, "sales_l": float(sal[f][d]) if in_days else None,
                     "internal_use_l": r["est"] if in_days else None})
     df = pd.DataFrame(out).sort_values(["fuel", "date"]).reset_index(drop=True)
+    return finish(df, a)
+
+
+def finish(df, a):
     avg14 = df.groupby("fuel").sales_l.transform(lambda x: x.shift(1).rolling(14, min_periods=7).mean())
-    df["cover_days_est"] = (df.opening_est / (avg14 + df.internal_use_l.fillna(0).where(df.fuel == "DIESEL", 0))).round(2)
+    df["cover_days_est"] = (df.opening_est / (avg14 + (df.fuel == "DIESEL") * a["internal"].get("DIESEL_mid", 0.0))).round(2)
     df["within_bounds"] = (df.opening_est >= 0) & (df.opening_est <= df.fuel.map(a["ub"]))
     for c in ("opening_est", "opening_low", "opening_high"):
         df[c] = df[c].round(0)
     return df
+
+
+def extend_forward(df, sales, po, anchor_date, anchor, a):
+    """ต่อสต็อกไปข้างหน้าหลังวันอ้างอิง : เปิด(d+1) = เปิด(d) + ซื้อเข้า(d) - ขาย(d) - ใช้ภายใน(d)
+    ไปจนถึงวันถัดจากวันขายล่าสุด ; ถ้าไม่มีข้อมูลขายตั้งแต่วันอ้างอิงจะคืน df เดิม"""
+    s = sales.assign(date=pd.to_datetime(sales["date"]))
+    last = s.date.max()
+    if last < anchor_date:
+        return df
+    days = pd.date_range(anchor_date, last)
+    arr = st_arrivals(po, a["arrival_lag_days"]).reindex(days).fillna(0)
+    sal = s.groupby(["date", "fuel"]).liters.sum().unstack().reindex(index=days, columns=FUELS).fillna(0)
+    df = df.copy()
+    rows = []
+    for f in FUELS:
+        v = float(anchor.get(f, 0.0))
+        cur = {"est": v, "low": v, "high": v}
+        iu = {"est": a["internal"].get("DIESEL_mid", 0.0), "low": a["internal"].get("DIESEL_low", 0.0),
+              "high": a["internal"].get("DIESEL_high", 0.0)} if f == "DIESEL" else {"est": 0.0, "low": 0.0, "high": 0.0}
+        for d in list(days) + [last + pd.Timedelta(days=1)]:
+            fill = dict(arrivals_l=float(arr[f][d]) if d in days else None, sales_l=float(sal[f][d]) if d in days else None,
+                        internal_use_l=iu["est"] if d in days else None)
+            if d == anchor_date:                       # แถววันอ้างอิงมีอยู่แล้ว : เติมซื้อ/ขายของวันนั้น
+                m = (df.fuel == f) & (df.date == anchor_date)
+                for k, x in fill.items():
+                    df.loc[m, k] = x
+            else:
+                rows.append({"date": d, "fuel": f, "opening_est": cur["est"], "opening_low": min(cur["low"], cur["high"]),
+                             "opening_high": max(cur["low"], cur["high"]), **fill})
+            if d in days:
+                for k in cur:
+                    cur[k] += arr[f][d] - sal[f][d] - iu[k]
+    return pd.concat([df, pd.DataFrame(rows)], ignore_index=True).sort_values(["fuel", "date"]).reset_index(drop=True)
 
 
 def main():
@@ -99,7 +136,9 @@ def main():
     x = ap.parse_args()
     a = load_assumptions(x.assumptions)
     d0, anchor = load_anchor(x.anchor)
-    df = build_ledger(pd.read_csv(x.sales), pd.read_csv(x.po), d0, anchor, a)
+    sales, po = pd.read_csv(x.sales), pd.read_csv(x.po)
+    df = build_ledger(sales, po, d0, anchor, a)
+    df = finish(extend_forward(df, sales, po, d0, anchor, a), a)
     df[OUT_FIELDS].to_csv(x.out, index=False, encoding="utf-8")
     print(f"[STOCK] เขียน {x.out}: {len(df)} แถว ช่วง {df.date.min():%Y-%m-%d} .. {df.date.max():%Y-%m-%d} (วันอ้างอิง {d0:%Y-%m-%d} = สต็อกจริง)")
     for f in FUELS:

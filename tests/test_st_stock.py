@@ -47,6 +47,20 @@ class TestStStock(unittest.TestCase):
         r = led[(led.fuel == "DIESEL") & (led.date == "2026-01-01")].iloc[0]
         self.assertEqual((r.opening_low, r.opening_est, r.opening_high), (5200, 5300, 5400))
 
+    def test_forward_roll_after_anchor(self):
+        p = po([dict(date="2026-01-03", fuel="G95", dest_l=4000)])      # ถึง 4 ม.ค.
+        s = sales([("2026-01-02", "G95", 1000), ("2026-01-03", "G95", 700), ("2026-01-04", "G95", 800), ("2026-01-05", "G95", 600)])
+        anchor = {"G95": 10000}
+        led = S.build_ledger(s, p, pd.Timestamp("2026-01-03"), anchor, A, start="2026-01-02")
+        led = S.finish(S.extend_forward(led, s, p, pd.Timestamp("2026-01-03"), anchor, A), A)
+        g = led[led.fuel == "G95"].set_index("date").opening_est
+        d = pd.Timestamp
+        self.assertEqual(g[d("2026-01-04")], 10000 - 700)                  # ต่อจากวันอ้างอิง
+        self.assertEqual(g[d("2026-01-05")], 9300 + 4000 - 800)            # ซื้อ 3 ม.ค. ถึง 4 ม.ค.
+        self.assertEqual(g[d("2026-01-06")], 12500 - 600)                  # วันถัดจากวันขายล่าสุด
+        self.assertEqual(g.index.max(), d("2026-01-06"))
+        self.assertEqual(led[led.fuel == "G95"].date.is_unique, True)
+
     def test_anchor_sums_tanks_and_trucks(self):
         import tempfile, os
         f = tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8")
