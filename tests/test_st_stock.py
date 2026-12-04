@@ -43,7 +43,7 @@ class TestStStock(unittest.TestCase):
 
     def test_diesel_band_ordered(self):
         s = sales([("2026-01-01", "DIESEL", 100)])
-        led = S.build_ledger(s, po([]), pd.Timestamp("2026-01-02"), {"DIESEL": 5000}, A, start="2026-01-01")
+        led = S.build_ledger(s, po([dict(date="2026-01-01", fuel="G95", dest_l=0)]), pd.Timestamp("2026-01-02"), {"DIESEL": 5000}, A, start="2026-01-01")
         r = led[(led.fuel == "DIESEL") & (led.date == "2026-01-01")].iloc[0]
         self.assertEqual((r.opening_low, r.opening_est, r.opening_high), (5200, 5300, 5400))
 
