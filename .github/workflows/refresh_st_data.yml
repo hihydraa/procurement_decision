@@ -1,6 +1,6 @@
 name: Refresh ST data (PO + POS -> stock, forecast, dashboard file)
 
-# สร้างข้อมูลรายวันของ ST ใหม่ทั้งสายพาน : PO (Drive) -> POS (demand/ST/*.xlsx) -> สต็อก -> พยากรณ์ -> data/st_dashboard_daily.csv data/market_daily_close.csv data/st_purchase_log.csv
+# สร้างข้อมูลรายวันของ ST ใหม่ทั้งสายพาน : PO (Drive) + ราคาปิดตลาด -> POS (demand/ST/*.xlsx) -> สต็อก -> พยากรณ์ -> ตัดสินซื้อดี/พลาด -> data/*.csv
 # รันเมื่อ (1) อัปโหลด POS ใหม่ใน demand/ST/ หรือแก้ config/st/ บน branch claude/** (2) สั่งมือ (3) ทุกวันตามเวลา
 # หมายเหตุ GitHub : schedule ทำงานเฉพาะ default branch เท่านั้น -> จะเริ่มรายวันหลัง merge workflow นี้เข้า default branch
 on:
