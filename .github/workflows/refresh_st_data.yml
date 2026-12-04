@@ -18,6 +18,7 @@ on:
       - depot_transport.py
       - config/st/depot_transport_manual.csv
       - export_prices.py
+      - export_depot_prices.py
       - .github/workflows/refresh_st_data.yml
   schedule:
     - cron: "30 0 * * *"   # 07:30 เวลาไทย
@@ -40,7 +41,7 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt
       - name: Unit tests
-        run: python -m unittest tests.test_po_trips tests.test_po_parse tests.test_pos_daily tests.test_st_stock tests.test_st_forecast tests.test_judge_daily tests.test_depot_transport
+        run: python -m unittest tests.test_po_trips tests.test_po_parse tests.test_pos_daily tests.test_st_stock tests.test_st_forecast tests.test_judge_daily tests.test_depot_transport tests.test_export_depot_prices
       - name: PO trips (read-only via service account)
         run: python export_po_trips.py
         env:
@@ -48,6 +49,8 @@ jobs:
           SA_PRIVATE_KEY: ${{ secrets.SA_PRIVATE_KEY }}
       - name: Market daily close prices (DailyLowestPrice, read-only)
         run: python export_prices.py
+      - name: Export depot daily prices (PriceLog)
+        run: python export_depot_prices.py
         env:
           SA_EMAIL: ${{ secrets.SA_EMAIL }}
           SA_PRIVATE_KEY: ${{ secrets.SA_PRIVATE_KEY }}
@@ -67,7 +70,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/po_trips.csv data/po_tabs.csv data/po_files_status.csv data/st_sales_daily.csv data/st_stock_daily.csv data/st_forecast_daily.csv data/st_forecast_backtest.csv data/st_forecast_scores.csv data/st_dashboard_daily.csv data/market_daily_close.csv data/st_purchase_log.csv data/depot_transport.csv
+          git add data/po_trips.csv data/po_tabs.csv data/po_files_status.csv data/st_sales_daily.csv data/st_stock_daily.csv data/st_forecast_daily.csv data/st_forecast_backtest.csv data/st_forecast_scores.csv data/st_dashboard_daily.csv data/market_daily_close.csv data/depot_daily_close.csv data/st_purchase_log.csv data/depot_transport.csv
           if git diff --cached --quiet; then
             echo "ไม่มีการเปลี่ยนแปลงของข้อมูล"
           else

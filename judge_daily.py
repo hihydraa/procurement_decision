@@ -14,6 +14,7 @@
 """
 import csv
 import math
+import os
 
 import pandas as pd
 
@@ -35,10 +36,11 @@ def assumption_defaults(a):
     return a
 
 
-def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None, tr_adj=None):
+def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None, tr_adj=None, bench=None):
     """pre/avg/weights/bought = dict ตามชนิด ; close_* = dict ราคาปิด ; paid = {ชนิด: ราคา PO เฉลี่ย (ไม่รวมค่าขนส่ง)} ; tr_adj = {ชนิด: ค่าขนส่งคลังต่ำสุด - ค่าขนส่งคลังที่ซื้อ (บาท/ลิตร)} ; คืน dict ผลตัดสินของวันเดียว"""
     paid = paid or {}
     tr_adj = tr_adj or {}
+    bench = bench or {}                      # ราคาฐานเทียบ "ฝีมือซื้อ" ต่อชนิด (ไม่มี -> ใช้ราคาต่ำสุดตลาดวันนี้)
     caps = {f: (a.get("tank") or a["ub"]).get(f, 0.0) for f in FUELS}   # ความจุถังจริง (ถ้ามี) ไม่งั้นใช้เพดานประมาณ
     minS = {f: a["min_stock_days"] * avg[f] for f in FUELS}
     cover = {f: pre[f] / avg[f] if avg[f] else float("nan") for f in FUELS}
@@ -60,7 +62,7 @@ def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None, tr_a
     has_paid = lambda f: ok and bought.get(f, 0.0) and paid.get(f) is not None and not math.isnan(paid[f])
     # ฝีมือซื้อ เทียบราคาส่งถึงปั๊ม : (ต่ำสุดตลาด + ค่าขนส่งคลังต่ำสุด) - (ราคา PO + ค่าขนส่งคลังที่ซื้อ) = (ต่ำสุด - PO) + (ขนส่งต่ำสุด - ขนส่ง PO)
     t_exec_tr = sum(tr_adj.get(f, 0.0) * bought[f] for f in FUELS if has_paid(f))
-    t_exec = sum((close_today[f] - paid[f]) * bought[f] for f in FUELS if has_paid(f)) + t_exec_tr
+    t_exec = sum((bench.get(f, close_today[f]) - paid[f]) * bought[f] for f in FUELS if has_paid(f)) + t_exec_tr
     cls, tag, why, thb = "mid", "– ราคาทรงตัว", "", 0.0
     if D is None:
         tag = "– ไม่มีราคาพรุ่งนี้"
@@ -105,6 +107,22 @@ def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None, tr_a
             "thb_exec": round(t_exec), "thb_exec_tr": round(t_exec_tr), "possible_l": possible}
 
 
+def pick_bench(day_px, transport, d, jobbers, fuel):
+    """ฐานเทียบของชนิดหนึ่ง ณ วัน d : ราคาของ jobber ที่สาขาซื้อ ณ คลังที่รู้ค่าขนส่งไปยางตลาด เลือกราคา+ค่าขนส่ง (ส่งถึงปั๊ม) ต่ำสุด
+    คืน (ราคา, ค่าขนส่ง, ชื่อคลัง, exact|warehouse) หรือ None ถ้าไม่มีคลังที่เทียบได้"""
+    if day_px is None or transport is None or not len(transport):
+        return None
+    best = None
+    for r in day_px[(day_px.fuel == fuel) & day_px.jobber.isin(jobbers)].itertuples():
+        rate, kind = rate_lookup(transport, r.depot_key, d, "ยางตลาด")
+        if rate is None:
+            continue
+        cand = (r.price + rate, 0 if kind == "exact" else 1, r.price, rate, r.depot_key, kind)
+        if best is None or cand[:2] < best[:2]:
+            best = cand
+    return None if best is None else best[2:]
+
+
 def fmt_low(names):
     """คลังต่ำสุดต่อชนิด : ชื่อเดียวกันทุกชนิด -> แสดงครั้งเดียว ; ต่างกัน -> 'G95 x · G91 y · DIESEL z'"""
     if not names:
@@ -114,7 +132,7 @@ def fmt_low(names):
     return " · ".join(f"{'ดีเซล' if f == 'DIESEL' else f} {n}" for f, n in names.items())
 
 
-def build(sales, stock, po, prices, a, transport=None):
+def build(sales, stock, po, prices, a, transport=None, depot_px=None):
     a = assumption_defaults(a)
     s = sales.assign(date=pd.to_datetime(sales["date"])).groupby(["date", "fuel"]).liters.sum().unstack().reindex(columns=FUELS).fillna(0)
     s = s.reindex(pd.date_range(s.index.min(), s.index.max())).fillna(0)
@@ -157,18 +175,27 @@ def build(sales, stock, po, prices, a, transport=None):
             y = depot[(depot.f == f) & depot.transport.notna()]
             trans[f] = float((y.transport * y.dest_l).sum() / y.dest_l.sum()) if y.dest_l.sum() else 0.0
         a["transport"] = trans
-        adj, low_names = {}, {}
+        adj, low_names, bench = {}, {}, {}
+        jobbers = [x.strip() for x in str(a.get("benchmark_jobber", "ต้องบุญ")).split("|") if x.strip()]
+        day_px = depot_px[depot_px.date == d.date().isoformat()] if depot_px is not None and len(depot_px) else None
         for f in FUELS:
-            who = low.get((d, f))
+            pb = pick_bench(day_px, transport, d, jobbers, f)
+            if pb:                                    # ฐาน = คลังของ jobber สาขาที่ส่งถึงปั๊มถูกที่สุด
+                bench[f] = pb[0]
+                low_names[f] = pb[2] + ("*" if pb[3] == "warehouse" else "")
+                if bought[f]:
+                    adj[f] = pb[1] - trans[f]
+                continue
+            who = low.get((d, f))                     # ไม่มีข้อมูลรายคลัง -> ใช้ราคาต่ำสุดตลาดรวม (ไม่ใช่ฐานที่เทียบได้จริง)
             if not who:
                 continue
             key = canon_depot(f"{who[1]} {who[2]}")
             rate, kind = rate_lookup(transport, key, d, "ยางตลาด") if transport is not None and len(transport) else (None, None)
-            low_names[f] = key + ("" if who[0] in ("", "ต้องบุญ") else f" ({who[0]})") + {"exact": "", "warehouse": "*"}.get(kind, "?")
+            low_names[f] = "ตลาดรวม: " + key + ("" if who[0] in ("", "ต้องบุญ") else f" ({who[0]})") + {"exact": "", "warehouse": "*"}.get(kind, "?")
             if bought[f] and rate is not None:
                 adj[f] = rate - trans[f]
         j = judge({f: float(st[(d, f)]) for f in FUELS}, avg, {f: px.at[d, f] if f in px.columns else None for f in FUELS},
-                  {f: px.at[nxt, f] if f in px.columns else None for f in FUELS}, w, bought, a, paid, adj)
+                  {f: px.at[nxt, f] if f in px.columns else None for f in FUELS}, w, bought, a, paid, adj, bench)
         trips = int(depot.drop_duplicates(["tab", "row"]).shape[0]) if len(depot) else 0
         rows.append({"date": d.date().isoformat(), "d_price": j["d_price"],
                      "cover_g95": round(j["cover"]["G95"], 2), "cover_g91": round(j["cover"]["G91"], 2), "cover_diesel": round(j["cover"]["DIESEL"], 2),
@@ -185,7 +212,8 @@ def build(sales, stock, po, prices, a, transport=None):
 def main():
     a = load_assumptions("config/st/st_assumptions.csv")
     df = build(pd.read_csv("data/st_sales_daily.csv"), pd.read_csv("data/st_stock_daily.csv"), pd.read_csv("data/po_trips.csv"),
-               pd.read_csv("data/market_daily_close.csv"), a, pd.read_csv("data/depot_transport.csv"))
+               pd.read_csv("data/market_daily_close.csv"), a, pd.read_csv("data/depot_transport.csv"),
+               pd.read_csv("data/depot_daily_close.csv") if os.path.exists("data/depot_daily_close.csv") else None)
     df.to_csv("data/st_purchase_log.csv", index=False, encoding="utf-8", quoting=csv.QUOTE_MINIMAL)
     print(f"[JUDGE] {len(df)} วัน ; ", df.cls.value_counts().to_dict() if len(df) else "ไม่มีวันที่ตัดสินได้ (ยังไม่มีราคาปิด?)")
 
