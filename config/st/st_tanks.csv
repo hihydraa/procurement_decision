@@ -1,0 +1,9 @@
+branch,zone,fuel,tank_no,capacity_l,source
+ยางตลาด,หน้าลาน,ดีเซล,,20000,PDF define_constraint_in_forecast_oil_model หน้า 11-13 (ม.ค. 68)
+ยางตลาด,หน้าลาน,B20,,20000,PDF define_constraint_in_forecast_oil_model หน้า 11-13 (ม.ค. 68)
+ยางตลาด,หน้าลาน,G91,,9000,PDF define_constraint_in_forecast_oil_model หน้า 11-13 (ม.ค. 68)
+ยางตลาด,หน้าลาน,G95,,9000,PDF define_constraint_in_forecast_oil_model หน้า 11-13 (ม.ค. 68)
+ยางตลาด,หลังลาน,ดีเซล,1,20000,PDF define_constraint_in_forecast_oil_model หน้า 11-13 (ม.ค. 68)
+ยางตลาด,หลังลาน,ดีเซล,2,20000,PDF define_constraint_in_forecast_oil_model หน้า 11-13 (ม.ค. 68)
+ยางตลาด,หลังลาน,G91,,20000,PDF define_constraint_in_forecast_oil_model หน้า 11-13 (ม.ค. 68)
+ยางตลาด,หลังลาน,G95,,20000,PDF define_constraint_in_forecast_oil_model หน้า 11-13 (ม.ค. 68)
