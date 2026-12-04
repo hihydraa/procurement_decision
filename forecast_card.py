@@ -544,6 +544,11 @@ def write_retail_log(tok, rows: list, eppo_d: pd.DataFrame):
     if add:
         sheets_append(tok, SHEET_ID, f"{tab}!A1:{RETAIL_LAST}1", [[r[k] for k in RETAIL_COLUMNS] for r in add])
         have_rows += add
+        try:                                                 # คอลัมน์ต่อท้าย (prev_p_* , a2_p_up , a2f_p_up) แสดงเป็นวันที่ 1899-12-30 (4/12/2026) — ตั้งรูปแบบตัวเลข
+            for a_, b_ in (("prev_p_down", "prev_p_up"), ("a2_p_up", "a2_p_up"), ("a2f_p_up", "a2f_p_up")):
+                set_number_format(tok, SHEET_ID, tab, RETAIL_COLUMNS.index(a_), RETAIL_COLUMNS.index(b_) + 1)
+        except Exception as e:                                # noqa: BLE001
+            print(f"[RETAIL-FC] ตั้งรูปแบบคอลัมน์ไม่สำเร็จ: {e}")
     print(f"[RETAIL-FC] new rows: +{len(add)}")
     filled = 0
     wb = SheetBatch(tok, SHEET_ID)
