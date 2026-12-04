@@ -105,12 +105,19 @@ class TestPoTrips(unittest.TestCase):
                 rows = by(trips, row=row, fuel=fuel)
                 self.assertAlmostEqual(sum(t["dest_l"] for t in rows), rows[0]["purchased_l"], msg=(name, row, fuel))
 
-    def test_no_buy_label_tab_still_parsed_and_flagged(self):
+    def test_no_buy_tab_is_kept_but_not_counted_as_purchase(self):
         trips, s = pt.parse_tab_trips(TAB03, "2569-12", "03ไม่มีซื้อ")
         self.assertEqual((s["date"], s["tab_label"], s["date_conflict"]), ("2026-12-03", "ไม่มีซื้อ", False))
+        self.assertTrue(trips and all(t["tab_label"] == "ไม่มีซื้อ" and not t["counts_as_purchase"] for t in trips))
+        self.assertEqual((s["liters"], s["unallocated_l"], s["excluded_l"]), (0, 0, 42000.0))
         self.assertEqual(by(trips, fuel="B7")[0]["dest"], pt.UNALLOCATED)
         self.assertEqual((by(trips, fuel="G95")[0]["dest"], by(trips, fuel="G95")[0]["dest_l"]), ("วานรนิวาส", 14000.0))
-        self.assertTrue(all(t["tab_label"] == "ไม่มีซื้อ" for t in trips))
+
+    def test_normal_tabs_count_as_purchase(self):
+        for tab, name in ((TAB02, "02"), (TAB04, "04"), (TAB01_BLOCK1, "01")):
+            trips, s = pt.parse_tab_trips(tab, "2569-12", name)
+            self.assertTrue(all(t["counts_as_purchase"] for t in trips), name)
+            self.assertEqual(s["excluded_l"], 0)
 
     def test_over_allocation_flagged(self):
         rows = [["วันที่ 05/12/2569"], [], H, ["", "", "จ๊อบเปอร์", "ต้องบุญ"],

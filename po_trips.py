@@ -9,7 +9,8 @@ PO รายวัน (Google Sheet "PO 2569-MM") -> ตารางรายเ
      ตั้ง date_conflict=True ไม่ทิ้งแถว (แท็บ "04" เดือน ธ.ค. มี A1 เป็น 03/12 แต่หมายเหตุบอกโหลดหลังเที่ยงคืน)
   2. ลิตรที่ซื้อแต่ไม่ได้กรอกให้ปลายทางครบ -> แถวแยก dest="(ยังไม่ระบุปลายทาง)" unallocated=True
      (ลิตรรวมทุกแถวต่อเที่ยว/ชนิดจึงเท่ากับลิตรที่ซื้อเสมอ) ; กรอกเกิน -> over_allocated=True
-  3. ชื่อแท็บมีคำว่า "ไม่มีซื้อ" -> เก็บใน tab_label ไม่ตัดทิ้ง (ในแท็บเหล่านั้นยังพบรายการซื้อจริงได้)
+  3. ชื่อแท็บมีคำว่า "ไม่มีซื้อ" = วันนั้นไม่มีการซื้อทั้งบริษัท (ผู้ใช้ยืนยัน) แม้ในแท็บยังมีบล็อกที่กรอกค้างไว้
+     -> เก็บแถวไว้ใน CSV แต่ counts_as_purchase=False (ไม่นับเป็นการซื้อ/ไม่เข้าบัญชีสต็อก)
   4. ไม่เก็บชื่อคนขับและทะเบียนรถ (ข้อมูลส่วนบุคคล ไม่จำเป็นต่อการวิเคราะห์) เก็บแค่เบอร์รถ
 """
 import re
@@ -19,10 +20,10 @@ from po_parse import DESTS, FUEL_COLS, depot_list, g, num
 
 UNALLOCATED = "(ยังไม่ระบุปลายทาง)"
 FREIGHT_RE = re.compile(r"ค่าขนส่ง\s*([0-9]+(?:\.[0-9]+)?)")
-TRIP_FIELDS = ["date", "date_a1", "date_conflict", "month", "tab", "tab_label", "row", "source_kind", "jobber", "seller",
+TRIP_FIELDS = ["date", "date_a1", "date_conflict", "month", "tab", "tab_label", "counts_as_purchase", "row", "source_kind", "jobber", "seller",
                "truck", "depot", "provider", "fuel", "purchased_l", "dest", "dest_l", "price", "transport",
                "unallocated", "over_allocated", "list_price", "price_note", "change_note"]
-TAB_FIELDS = ["month", "tab", "date", "date_a1", "date_conflict", "tab_label", "trips", "liters", "unallocated_l"]
+TAB_FIELDS = ["month", "tab", "date", "date_a1", "date_conflict", "tab_label", "trips", "liters", "unallocated_l", "excluded_l"]
 
 
 def a1_date(rows):
@@ -77,7 +78,7 @@ def parse_tab_trips(rows, month_label: str, tab: str):
                     dests.append((name, [num(g(rows, i, 3 + k)) for k in range(5)], _freight(rows, i)))
             jobber, depot = str(g(rows, r, 0)).strip(), str(g(rows, r + 2, 0)).strip()
             base = {"date": d.isoformat(), "date_a1": a1.isoformat() if a1 else "", "date_conflict": conflict,
-                    "month": month_label, "tab": tab, "tab_label": label, "row": r + 1,
+                    "month": month_label, "tab": tab, "tab_label": label, "counts_as_purchase": not label, "row": r + 1,
                     "source_kind": "ตั๋วปั๊ม" if "ตั๋วปั๊ม" in jobber + depot else "คลัง/jobber",
                     "jobber": jobber, "depot": depot, "truck": str(g(rows, r, 1)).strip(),
                     "provider": str(g(rows, r + 1, 14)).strip(), "price_note": str(g(rows, r, 12)).strip(),
@@ -96,6 +97,7 @@ def parse_tab_trips(rows, month_label: str, tab: str):
                     trips.append(dict(row_base, dest=UNALLOCATED, dest_l=rest if alloc else total, transport=None, unallocated=True))
     summary = {"month": month_label, "tab": tab, "date": d.isoformat() if d else "", "date_a1": a1.isoformat() if a1 else "",
                "date_conflict": conflict, "tab_label": label, "trips": n_blocks,
-               "liters": sum({(t["row"], t["fuel"]): t["purchased_l"] for t in trips}.values()),
-               "unallocated_l": sum(t["dest_l"] for t in trips if t["unallocated"])}
+               "liters": sum({(t["row"], t["fuel"]): t["purchased_l"] for t in trips if t["counts_as_purchase"]}.values()),
+               "unallocated_l": sum(t["dest_l"] for t in trips if t["unallocated"] and t["counts_as_purchase"]),
+               "excluded_l": sum({(t["row"], t["fuel"]): t["purchased_l"] for t in trips if not t["counts_as_purchase"]}.values())}
     return trips, summary

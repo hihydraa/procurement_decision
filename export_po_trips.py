@@ -99,14 +99,16 @@ def main():
     print(f"[PO] เขียน {OUT_TRIPS}: {len(all_trips)} แถว ; {OUT_TABS}: {len(all_tabs)} แท็บ")
     for label, why in skipped:
         print(f"[PO] ข้าม {label}: อ่านไม่ได้ ({why}) - ถ้าเป็น xlsx ให้เปิดด้วย Google Sheets แล้ว Save as Google Sheets จากนั้นใส่ id ใน KNOWN_PO_FILES")
-    un = [t for t in all_trips if t["unallocated"]]
+    ex = [t for t in all_trips if not t["counts_as_purchase"]]
+    print(f"[PO] แถวในแท็บ 'ไม่มีซื้อ' ที่ไม่นับเป็นการซื้อ: {len(ex)} แถว ({sum({(t['date'], t['row'], t['fuel']): t['purchased_l'] for t in ex}.values()):,.0f} ลิตร)")
+    un = [t for t in all_trips if t["unallocated"] and t["counts_as_purchase"]]
     print(f"[PO] ลิตรที่ยังไม่ระบุปลายทาง: {sum(t['dest_l'] for t in un):,.0f} ลิตร ใน {len({(t['date'], t['tab'], t['row']) for t in un})} เที่ยว")
     for t in un[-15:]:
         print(f"      {t['date']} แท็บ {t['tab']} รถ {t['truck']} {t['fuel']} {t['dest_l']:,.0f} ลิตร")
     print(f"[PO] แท็บที่วันที่ A1 ไม่ตรงชื่อแท็บ: {[(s['month'], s['tab'], s['date_a1']) for s in all_tabs if s['date_conflict']][:20]}")
     st = defaultdict(float)
     for t in all_trips:
-        if t["dest"] == "ยางตลาด":
+        if t["dest"] == "ยางตลาด" and t["counts_as_purchase"]:
             st[(t["month"], t["fuel"])] += t["dest_l"]
     for (m, f), v in sorted(st.items()):
         print(f"[PO] ยางตลาด {m} {f}: {v:,.0f} ลิตร")
