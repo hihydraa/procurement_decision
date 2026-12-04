@@ -49,7 +49,10 @@ jobs:
           SA_PRIVATE_KEY: ${{ secrets.SA_PRIVATE_KEY }}
       - name: Market daily close prices (DailyLowestPrice, read-only)
         run: python export_prices.py
-      - name: Export depot daily prices (PriceLog)
+        env:
+          SA_EMAIL: ${{ secrets.SA_EMAIL }}
+          SA_PRIVATE_KEY: ${{ secrets.SA_PRIVATE_KEY }}
+      - name: Export depot daily prices (PriceLog, read-only)
         run: python export_depot_prices.py
         env:
           SA_EMAIL: ${{ secrets.SA_EMAIL }}
