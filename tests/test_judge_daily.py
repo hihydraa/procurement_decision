@@ -51,6 +51,14 @@ class TestJudge(unittest.TestCase):
         self.assertEqual(r["thb_exec"], -8400)                  # -0.20 x 42,000
         self.assertEqual(r["thb"], -8400)
 
+    def test_exec_adds_transport_difference_of_lowest_depot(self):
+        # ตัวอย่างจากผู้ใช้: ซื้อ นครหลวง (ขนส่ง 0.63) ; ราคาต่ำสุดมาจากระยอง (ขนส่ง 0.80) -> ส่วนต่างหดลง (0.80-0.63) x ลิตร
+        low = {f: 15000.0 for f in J.FUELS}
+        paid = {"G95": T0["G95"] + 0.44}
+        r = J.judge(low, AVG, T0, up(-1.0), W, {"G95": 42000.0}, A, paid, {"G95": 0.17})
+        self.assertEqual(r["thb_exec_tr"], 7140)                 # 0.17 x 42,000
+        self.assertEqual(r["thb_exec"], round(-0.44 * 42000 + 7140))
+
     def test_two_trailers_when_forced_one_is_too_much(self):
         low = {f: 15000.0 for f in J.FUELS}
         r = J.judge(low, AVG, T0, up(-1.0), W, {"G95": 84000.0}, A, {})
@@ -97,6 +105,25 @@ class TestDailyClose(unittest.TestCase):
         self.assertEqual(E.norm_date(46289), "2026-09-24")
 
 
+class TestCloseWho(unittest.TestCase):
+    def test_close_record_carries_depot(self):
+        rows = [dict(date="2026-10-01", fuel_type="G95", min_price="36.5", computed_at="2026-10-01 10:00:00", jobber="ต้องบุญ", provider="ไออาร์", warehouse_name="ระยอง"),
+                dict(date="2026-10-01", fuel_type="G95", min_price="36.2", computed_at="2026-10-01 17:00:00", jobber="ศรีพลัง", provider="บางจาก", warehouse_name="บางปะอิน")]
+        r = E.daily_close(rows)[0]
+        self.assertEqual((r["close_price"], r["close_jobber"], r["close_provider"], r["close_warehouse"]), (36.2, "ศรีพลัง", "บางจาก", "บางปะอิน"))
+
+
+class TestBuildDepots(unittest.TestCase):
+    def test_canon_and_lookup_fallback(self):
+        import depot_transport as T
+        self.assertEqual(T.canon_depot("สตาร์ฟูเอลส์ (ดาว) ระยอง"), "ดาว ระยอง")
+        tbl = pd.DataFrame([dict(dest="ยางตลาด", depot="ไออาร์ ระยอง", depot_key="ไออาร์ ระยอง", date="2026-11-01", rate_typical=0.8,
+                                 rate_min=0.8, rate_max=0.8, trips=1, source="PO")])
+        self.assertEqual(T.rate_lookup(tbl, "ไออาร์ ระยอง", "2026-11-05"), (0.8, "exact"))
+        self.assertEqual(T.rate_lookup(tbl, "สตาร์ฟูเอลส์ (ดาว) ระยอง", "2026-11-05"), (0.8, "warehouse"))   # ผู้ให้บริการอื่น คลังที่ตั้งเดียวกัน
+        self.assertEqual(T.rate_lookup(tbl, "บางจาก พิจิตร", "2026-11-05"), (None, None))
+
+
 class TestBuild(unittest.TestCase):
     def test_build_end_to_end_small(self):
         days = pd.date_range("2026-10-01", "2026-10-20")
@@ -112,6 +139,27 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(r.depot_l, 45000)
         self.assertEqual(r.trips, 1)
         self.assertNotIn("2026-10-20", set(out.date))          # วันสุดท้ายไม่มีวันถัดไป
+
+    def test_build_depot_columns_and_transport_adjustment(self):
+        days = pd.date_range("2026-10-01", "2026-10-20")
+        sales = pd.DataFrame([{"date": d.date().isoformat(), "fuel": f, "liters": 10000.0} for d in days for f in J.FUELS])
+        stock_ = pd.DataFrame([{"date": d.date().isoformat(), "fuel": f, "opening_est": 50000.0} for d in days for f in J.FUELS])
+        po = pd.DataFrame([dict(date="2026-10-15", tab="15", row=3, fuel="G95", dest="ยางตลาด", dest_l=42000.0, counts_as_purchase=True,
+                                unallocated=False, source_kind="คลัง/jobber", depot="IR นครหลวง", price=35.5, transport=0.63)])
+        px = []
+        for d in days:
+            for f in J.FUELS:
+                px.append({"date": d.date().isoformat(), "fuel": f, "close_price": 36.0, "day_low": 0, "day_high": 0, "records": 1,
+                           "close_jobber": "ศรีพลัง" if f == "G95" else "ต้องบุญ", "close_provider": "ไออาร์", "close_warehouse": "ระยอง"})
+        tbl = pd.DataFrame([dict(dest="ยางตลาด", depot="ไออาร์ ระยอง", depot_key="ไออาร์ ระยอง", date="2026-10-01", rate_typical=0.8, rate_min=0.8,
+                                 rate_max=0.8, trips=1, source="PO")])
+        out = J.build(sales, stock_, po, pd.DataFrame(px), dict(A, internal={"DIESEL_mid": 0.0}), tbl)
+        r = out[out.date == "2026-10-15"].iloc[0]
+        self.assertEqual(r.po_depot, "ไออาร์ นครหลวง")
+        self.assertIn("ไออาร์ ระยอง", r.low_depot)
+        self.assertIn("(ศรีพลัง)", r.low_depot)                   # คลังต่ำสุดของ G95 มาจาก jobber อื่น
+        self.assertEqual(r.thb_exec_tr, round((0.80 - 0.63) * 42000))
+        self.assertEqual(r.thb_exec, round((36.0 - 35.5) * 42000 + (0.80 - 0.63) * 42000))
 
 
 if __name__ == "__main__":

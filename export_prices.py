@@ -8,7 +8,7 @@ import csv
 from datetime import date, timedelta
 
 FUEL_MAP = {"B7": "DIESEL", "G91": "G91", "G95": "G95", "B20": "B20", "E20": "E20"}
-OUT_FIELDS = ["date", "fuel", "close_price", "day_low", "day_high", "records"]
+OUT_FIELDS = ["date", "fuel", "close_price", "day_low", "day_high", "records", "close_jobber", "close_provider", "close_warehouse"]
 EPOCH = date(1899, 12, 30)
 
 
@@ -32,13 +32,15 @@ def daily_close(rows):
             continue
         key = (d, f)
         ts = str(r.get("computed_at") or "")
-        b = best.setdefault(key, {"ts": "", "close": None, "lo": p, "hi": p, "n": 0})
+        b = best.setdefault(key, {"ts": "", "close": None, "lo": p, "hi": p, "n": 0, "who": ("", "", "")})
         b["n"] += 1
         b["lo"], b["hi"] = min(b["lo"], p), max(b["hi"], p)
         if b["close"] is None or ts >= b["ts"]:
             b["ts"], b["close"] = ts, p
+            b["who"] = tuple(str(r.get(k) or "").strip() for k in ("jobber", "provider", "warehouse_name"))   # คลังที่เสนอราคาต่ำสุด ณ ระเบียนปิดวัน
     return [{"date": d, "fuel": f, "close_price": round(b["close"], 3), "day_low": round(b["lo"], 3),
-             "day_high": round(b["hi"], 3), "records": b["n"]} for (d, f), b in sorted(best.items())]
+             "day_high": round(b["hi"], 3), "records": b["n"], "close_jobber": b["who"][0], "close_provider": b["who"][1],
+             "close_warehouse": b["who"][2]} for (d, f), b in sorted(best.items())]
 
 
 def main(out="data/market_daily_close.csv"):

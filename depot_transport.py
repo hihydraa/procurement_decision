@@ -6,15 +6,29 @@
 แก้/เพิ่มเองได้ที่ config/st/depot_transport_manual.csv (dest,depot,effective_from,rate_thb_per_l,note) : มีผลตั้งแต่วันนั้นเป็นต้นไป ; ค่ามือชนะ PO ถ้าวันเดียวกัน
 ใช้ : python depot_transport.py ; ในโค้ดใช้ rate_on(table, depot, date, dest="ยางตลาด") = อัตราล่าสุดที่รู้ ณ วันนั้น (ไม่มีก่อนหน้า -> ค่าแรกสุดของคลัง)
   PO ที่ไม่ได้ระบุค่าขนส่ง จะถูกเติมจากตารางนี้ (fill_transport)
-ชื่อคลังเก็บตามที่เขียนใน PO (เช่น "IR นครหลวง" กับ "ไออาร์ นครหลวง" แยกแถวกัน) ; ถ้าอยากรวมให้ใส่ค่ามือทั้งสองชื่อ
+depot = ชื่อที่พบบ่อยใน PO ; depot_key = ชื่อมาตรฐาน (IR/ไออาร์/ไออาร์พีซี รวมเป็น "ไออาร์ x") ใช้จับคู่กับชื่อคลังในชีทราคาตลาด
 """
 import csv
 import os
+import re
 
 import pandas as pd
 
-OUT_FIELDS = ["dest", "depot", "date", "rate_typical", "rate_min", "rate_max", "trips", "source"]
+OUT_FIELDS = ["dest", "depot", "depot_key", "date", "rate_typical", "rate_min", "rate_max", "trips", "source"]
 MANUAL = "config/st/depot_transport_manual.csv"
+_PROV = [(r"^ปตท\.?\s*ไทยออยล์", "ไทยออยล์"), (r"^ไทยออยล์", "ไทยออยล์"), (r"^(IRPC|IR|ไออาร์พีซี|ไออาร์ฑีซี|ไออาร์)", "ไออาร์"), (r"^TPN", "TPN"),
+         (r"^(ดาว|สตาร์ฟูเอลส์(\s*\(ดาว\))?|SFL)", "ดาว"), (r"^บางจาก(\s*\(BSRC\))?", "บางจาก"), (r"^ปตท\.?", "ปตท."), (r"^เชลล์", "เชลล์")]
+
+
+def canon_depot(name):
+    """ชื่อคลังมาตรฐาน 'ผู้ให้บริการ คลัง' ให้ชื่อใน PO กับชีทราคาตลาดตรงกัน (IR/ไออาร์/ไออาร์พีซี -> ไออาร์ ; สตาร์ฟูเอลส์ (ดาว) -> ดาว ; สระบุรี-ใหญ่/นอก -> สระบุรี)"""
+    n = re.sub(r"[\u200b\u200c\u200d\ufeff]", "", str(name or "")).strip()
+    for pat, prov in _PROV:
+        m = re.match(pat, n)
+        if m:
+            rest = re.sub(r"[-/(].*$", "", n[m.end():]).strip()
+            return f"{prov} {rest}".strip()
+    return re.sub(r"[-/(].*$", "", n).strip()
 
 
 def from_po(po):
@@ -29,12 +43,14 @@ def from_po(po):
     keys = [c for c in ("tab", "row", "dest", "depot", "rate") if c in p.columns]
     p = p.drop_duplicates(keys)                          # PO หนึ่งเที่ยวมีหลายชนิด/ปลายทาง ไม่นับซ้ำ
     out = []
-    for (dest, depot, d), g in p.groupby(["dest", "depot", "date"]):
+    p["depot_key"] = p.depot.map(canon_depot)
+    for (dest, key, d), g in p.groupby(["dest", "depot_key", "date"]):
+        depot = g.depot.mode().iloc[0]
         vc = g.rate.value_counts()
         top = vc[vc == vc.max()].index
-        out.append({"dest": dest, "depot": depot, "date": d, "rate_typical": round(float(pd.Series(top).median()), 3), "rate_min": float(g.rate.min()),
+        out.append({"dest": dest, "depot": depot, "depot_key": key, "date": d, "rate_typical": round(float(pd.Series(top).median()), 3), "rate_min": float(g.rate.min()),
                     "rate_max": float(g.rate.max()), "trips": int(len(g)), "source": "PO"})
-    return pd.DataFrame(out, columns=OUT_FIELDS).sort_values(["dest", "depot", "date"]).reset_index(drop=True)
+    return pd.DataFrame(out, columns=OUT_FIELDS).sort_values(["dest", "depot_key", "date"]).reset_index(drop=True)
 
 
 def with_manual(table, manual):
@@ -43,21 +59,37 @@ def with_manual(table, manual):
         return table
     d = pd.to_datetime(manual["effective_from"]).dt.date.astype(str)
     r = manual["rate_thb_per_l"].astype(float)
-    m = pd.DataFrame({"dest": manual["dest"].astype(str).str.strip(), "depot": manual["depot"].astype(str).str.strip(), "date": d, "rate_typical": r, "rate_min": r, "rate_max": r,
+    dep = manual["depot"].astype(str).str.strip()
+    m = pd.DataFrame({"dest": manual["dest"].astype(str).str.strip(), "depot": dep, "depot_key": dep.map(canon_depot), "date": d, "rate_typical": r, "rate_min": r, "rate_max": r,
                       "trips": 0, "source": "manual"})
-    keep = ~table.set_index(["dest", "depot", "date"]).index.isin(m.set_index(["dest", "depot", "date"]).index)
-    return pd.concat([table[keep], m]).sort_values(["dest", "depot", "date"]).reset_index(drop=True)[OUT_FIELDS]
+    keep = ~table.set_index(["dest", "depot_key", "date"]).index.isin(m.set_index(["dest", "depot_key", "date"]).index)
+    return pd.concat([table[keep], m]).sort_values(["dest", "depot_key", "date"]).reset_index(drop=True)[OUT_FIELDS]
+
+
+def rate_lookup(table, depot, date, dest="ยางตลาด"):
+    """(อัตรา บาท/ลิตร, ชนิดที่พบ) ณ วันนั้น : exact = คลังและผู้ให้บริการตรงกัน ; warehouse = ไม่เคยซื้อจากผู้ให้บริการนี้
+    แต่มีคลังที่ตั้งเดียวกัน (ค่าขนส่งขึ้นกับระยะทางของที่ตั้งคลัง) ; ไม่พบ -> (None, None) ; ถ้าวันนั้นเก่ากว่าข้อมูลแรกใช้ค่าแรกสุด"""
+    key = canon_depot(depot)
+    d = pd.Timestamp(date).date().isoformat()
+
+    def pick(t):
+        before = t[t.date <= d].sort_values("date", kind="stable")
+        return float((before.iloc[-1] if len(before) else t.sort_values("date", kind="stable").iloc[0]).rate_typical)
+
+    t = table[(table.depot_key == key) & (table.dest == dest)]
+    if len(t):
+        return pick(t), "exact"
+    wh = key.split(" ", 1)[1] if " " in key else ""
+    if wh:
+        t = table[table.depot_key.str.endswith(" " + wh) & (table.dest == dest)]
+        if len(t):
+            return pick(t), "warehouse"
+    return None, None
 
 
 def rate_on(table, depot, date, dest="ยางตลาด"):
-    """อัตราค่าขนส่งล่าสุดที่รู้ของคลัง ณ วันนั้น ; ไม่มีคลังนี้ -> None"""
-    t = table[(table.depot == depot) & (table.dest == dest)]
-    if not len(t):
-        return None
-    d = pd.Timestamp(date).date().isoformat()
-    before = t[t.date <= d].sort_values("date", kind="stable")
-    row = before.iloc[-1] if len(before) else t.sort_values("date", kind="stable").iloc[0]
-    return float(row.rate_typical)
+    """อัตราค่าขนส่งล่าสุดที่รู้ของคลัง ณ วันนั้น ; ไม่พบ -> None"""
+    return rate_lookup(table, depot, date, dest)[0]
 
 
 def fill_transport(po, table):

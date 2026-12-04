@@ -17,14 +17,14 @@ import math
 
 import pandas as pd
 
-from depot_transport import fill_transport
+from depot_transport import canon_depot, fill_transport, rate_lookup
 from st_stock import load_assumptions
 
 FUELS = ["G95", "G91", "DIESEL"]            # B20 ไม่นำมาตัดสิน (สต็อกย้อนไม่น่าเชื่อถือ)
 PO_FUEL = {"B7": "DIESEL", "G91": "G91", "G95": "G95"}
 EPS = 0.02
 OUT_FIELDS = ["date", "d_price", "cover_g95", "cover_g91", "cover_diesel", "can_wait", "wait_days", "low_fuel",
-              "depot_l", "depot_detail", "ticket_l", "trips", "cls", "tag", "why", "thb", "thb_timing", "thb_exec", "transport_thb", "possible_l"]
+              "depot_l", "depot_detail", "ticket_l", "trips", "cls", "tag", "why", "thb", "thb_timing", "thb_exec", "thb_exec_tr", "transport_thb", "po_depot", "low_depot", "possible_l"]
 FALLBACK = {"min_stock_days": 1.0, "truck_l": 42000.0, "small_l": 16000.0}
 n0 = lambda v: f"{round(v):,}"
 
@@ -35,9 +35,10 @@ def assumption_defaults(a):
     return a
 
 
-def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None):
-    """pre/avg/weights/bought = dict ตามชนิด ; close_* = dict ราคาปิด ; paid = {ชนิด: ราคา PO เฉลี่ย (ไม่รวมค่าขนส่ง)} ; คืน dict ผลตัดสินของวันเดียว"""
+def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None, tr_adj=None):
+    """pre/avg/weights/bought = dict ตามชนิด ; close_* = dict ราคาปิด ; paid = {ชนิด: ราคา PO เฉลี่ย (ไม่รวมค่าขนส่ง)} ; tr_adj = {ชนิด: ค่าขนส่งคลังต่ำสุด - ค่าขนส่งคลังที่ซื้อ (บาท/ลิตร)} ; คืน dict ผลตัดสินของวันเดียว"""
     paid = paid or {}
+    tr_adj = tr_adj or {}
     caps = {f: (a.get("tank") or a["ub"]).get(f, 0.0) for f in FUELS}   # ความจุถังจริง (ถ้ามี) ไม่งั้นใช้เพดานประมาณ
     minS = {f: a["min_stock_days"] * avg[f] for f in FUELS}
     cover = {f: pre[f] / avg[f] if avg[f] else float("nan") for f in FUELS}
@@ -56,8 +57,10 @@ def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None):
     forced = min(Lt, minimum) if need else 0.0
     free_share = (Lt - forced) / Lt if Lt else 0.0
     t_timing = sum((close_next[f] - close_today[f]) * bought.get(f, 0.0) * free_share for f in FUELS) if ok else 0.0
-    t_exec = sum((close_today[f] - paid[f]) * bought.get(f, 0.0) for f in FUELS
-                 if ok and bought.get(f, 0.0) and paid.get(f) is not None and not math.isnan(paid[f]))
+    has_paid = lambda f: ok and bought.get(f, 0.0) and paid.get(f) is not None and not math.isnan(paid[f])
+    # ฝีมือซื้อ เทียบราคาส่งถึงปั๊ม : (ต่ำสุดตลาด + ค่าขนส่งคลังต่ำสุด) - (ราคา PO + ค่าขนส่งคลังที่ซื้อ) = (ต่ำสุด - PO) + (ขนส่งต่ำสุด - ขนส่ง PO)
+    t_exec_tr = sum(tr_adj.get(f, 0.0) * bought[f] for f in FUELS if has_paid(f))
+    t_exec = sum((close_today[f] - paid[f]) * bought[f] for f in FUELS if has_paid(f)) + t_exec_tr
     cls, tag, why, thb = "mid", "– ราคาทรงตัว", "", 0.0
     if D is None:
         tag = "– ไม่มีราคาพรุ่งนี้"
@@ -99,7 +102,16 @@ def judge(pre, avg, close_today, close_next, weights, bought, a, paid=None):
     total = thb + t_exec
     return {"d_price": None if D is None else round(D, 3), "cover": cover, "can_wait": not need, "wait_days": waits[low_fuel],
             "low_fuel": low_fuel, "cls": cls, "tag": tag, "why": why, "thb": round(total), "thb_timing": round(thb),
-            "thb_exec": round(t_exec), "possible_l": possible}
+            "thb_exec": round(t_exec), "thb_exec_tr": round(t_exec_tr), "possible_l": possible}
+
+
+def fmt_low(names):
+    """คลังต่ำสุดต่อชนิด : ชื่อเดียวกันทุกชนิด -> แสดงครั้งเดียว ; ต่างกัน -> 'G95 x · G91 y · DIESEL z'"""
+    if not names:
+        return ""
+    if len(set(names.values())) == 1:
+        return next(iter(names.values()))
+    return " · ".join(f"{'ดีเซล' if f == 'DIESEL' else f} {n}" for f, n in names.items())
 
 
 def build(sales, stock, po, prices, a, transport=None):
@@ -109,8 +121,13 @@ def build(sales, stock, po, prices, a, transport=None):
     st = stock.assign(date=pd.to_datetime(stock["date"])).set_index(["date", "fuel"]).opening_est
     px = prices.pivot(index="date", columns="fuel", values="close_price")
     px.index = pd.to_datetime(px.index)
+    low = {}
+    if {"close_provider", "close_warehouse"} <= set(prices.columns):          # คลังที่เสนอราคาต่ำสุด ณ ราคาปิดของวัน
+        for r in prices.fillna("").itertuples():
+            f = "DIESEL" if r.fuel == "B7" else r.fuel
+            low[(pd.Timestamp(r.date), f)] = (str(getattr(r, "close_jobber", "")).strip(), str(r.close_provider).strip(), str(r.close_warehouse).strip())
     p = po[(po.dest == "ยางตลาด") & po.counts_as_purchase.astype(bool) & ~po.unallocated.astype(bool)].copy()
-    for c in ("price", "transport"):
+    for c in ("price", "transport", "depot"):
         if c not in p.columns:
             p[c] = float("nan")
     if transport is not None and len(transport) and {"depot", "dest", "date"} <= set(p.columns):
@@ -140,16 +157,28 @@ def build(sales, stock, po, prices, a, transport=None):
             y = depot[(depot.f == f) & depot.transport.notna()]
             trans[f] = float((y.transport * y.dest_l).sum() / y.dest_l.sum()) if y.dest_l.sum() else 0.0
         a["transport"] = trans
+        adj, low_names = {}, {}
+        for f in FUELS:
+            who = low.get((d, f))
+            if not who:
+                continue
+            key = canon_depot(f"{who[1]} {who[2]}")
+            rate, kind = rate_lookup(transport, key, d, "ยางตลาด") if transport is not None and len(transport) else (None, None)
+            low_names[f] = key + ("" if who[0] in ("", "ต้องบุญ") else f" ({who[0]})") + {"exact": "", "warehouse": "*"}.get(kind, "?")
+            if bought[f] and rate is not None:
+                adj[f] = rate - trans[f]
         j = judge({f: float(st[(d, f)]) for f in FUELS}, avg, {f: px.at[d, f] if f in px.columns else None for f in FUELS},
-                  {f: px.at[nxt, f] if f in px.columns else None for f in FUELS}, w, bought, a, paid)
+                  {f: px.at[nxt, f] if f in px.columns else None for f in FUELS}, w, bought, a, paid, adj)
         trips = int(depot.drop_duplicates(["tab", "row"]).shape[0]) if len(depot) else 0
         rows.append({"date": d.date().isoformat(), "d_price": j["d_price"],
                      "cover_g95": round(j["cover"]["G95"], 2), "cover_g91": round(j["cover"]["G91"], 2), "cover_diesel": round(j["cover"]["DIESEL"], 2),
                      "can_wait": int(j["can_wait"]), "wait_days": j["wait_days"], "low_fuel": j["low_fuel"],
                      "depot_l": round(sum(bought.values())), "depot_detail": " + ".join(f"{f} {n0(v)}" for f, v in bought.items() if v),
                      "ticket_l": round(float(day[day.ticket].dest_l.sum())), "trips": trips,
-                     "cls": j["cls"], "tag": j["tag"], "why": j["why"], "thb": j["thb"], "thb_timing": j["thb_timing"], "thb_exec": j["thb_exec"],
-                     "transport_thb": round(sum(bought[f] * trans[f] for f in FUELS)), "possible_l": round(j["possible_l"])})
+                     "cls": j["cls"], "tag": j["tag"], "why": j["why"], "thb": j["thb"], "thb_timing": j["thb_timing"], "thb_exec": j["thb_exec"], "thb_exec_tr": j["thb_exec_tr"],
+                     "transport_thb": round(sum(bought[f] * trans[f] for f in FUELS)),
+                     "po_depot": " + ".join(dict.fromkeys(canon_depot(x) for x in depot.depot.dropna())),
+                     "low_depot": fmt_low(low_names), "possible_l": round(j["possible_l"])})
     return pd.DataFrame(rows, columns=OUT_FIELDS)
 
 
